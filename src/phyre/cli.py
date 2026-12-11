@@ -145,11 +145,34 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     print(f"    Target Retail: ${bom['target_retail_usd']:.2f} | Parts Margin @1k: {bom['gross_margin_1k_pct']}% | Parts Margin @10k: {bom['gross_margin_10k_pct']}%")
     print(f"    Verdict: {bom['channel_verdict']}")
 
-    print("\n[5] Automated Physical & Interface Verification (Geometry, Power, Mating & Code)")
+    print("\n[5] Automated Physical & Universal Engineering Verification")
     status_label = "PASSED" if ps.get("passed", True) else "FAILED"
     print(f"    Physical & Mating: {status_label} ({ps.get('error_count', 0)} errors, {ps.get('warning_count', 0)} warnings)")
     for issue in ps.get("issues", []):
         print(f"    [{issue['severity']}] {issue['component']}: {issue['message']}")
+    ue = ps.get("universal_engineering") or {}
+    if ue:
+        et = ue.get("electrical_and_thermal") or {}
+        pt = ue.get("packing_and_tolerances") or {}
+        rot = ue.get("rotational_mechanics") or []
+        if et.get("estimated_load_watts", 0) > 0:
+            print(
+                f"    Ohm & Thermal Law: {et.get('estimated_bus_current_a', 0):.2f} A @ {et.get('bus_voltage_v', 0):g} V "
+                f"(min wire: {et.get('recommended_min_wire_gauge', 'N/A')}) | "
+                f"Est. dT: +{et.get('estimated_temp_rise_c', 0):.1f} C ({et.get('cooling_regime', 'natural')})"
+            )
+        if rot:
+            for r in rot:
+                print(
+                    f"    Rotational Power:  {r['component']} -> {r['mechanical_watts']} W shaft "
+                    f"({r['torque_nm']} N-m @ {r['rpm']:.0f} RPM) / {r['electrical_watts']:.0f} W elec ({r['shaft_to_electrical_pct']}%)"
+                )
+        if pt:
+            print(
+                f"    Volume & Stack-Up: {pt.get('internal_volume_liters', 0):.2f} L internal | "
+                f"Tolerance chains: {len(pt.get('tolerance_chains', []))} | "
+                f"Interface contracts: {len(ue.get('interface_contracts', []))}"
+            )
     cv = report.get("code_verification") or {}
     if cv:
         cad_ok = "PASSED" if cv.get("cad_script", {}).get("passed") else "FAILED"

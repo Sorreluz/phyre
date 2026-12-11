@@ -1,0 +1,186 @@
+"""Unit tests for PhyRE's universal domain-independent engineering, math, and physics kernel."""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from fixtures import make_synthetic_complete_project
+from phyre.engineering import recommend_copper_wire_awg, run_universal_engineering_checks
+from phyre.mcp_server import dispatch_tool
+from phyre.models import BOMItem, EnclosureDimensions, FMEAItem, InterfaceContract, ToleranceChain
+from phyre.pipeline import load_project, save_project
+
+
+class TestUniversalEngineeringKernel(unittest.TestCase):
+    def test_ohm_ampacity_and_thermal_equilibrium(self) -> None:
+        self.assertEqual(recommend_copper_wire_awg(1.5), "22 AWG")
+        self.assertEqual(recommend_copper_wire_awg(8.5), "16 AWG")
+        self.assertEqual(recommend_copper_wire_awg(15.0), "12 AWG")
+
+        # 1. Tiny sealed plastic box with 200W load on a 24V barrel plug -> violates BOTH ampacity (>5A) & thermal equilibrium
+        proj = make_synthetic_complete_project()
+        proj.enclosure = EnclosureDimensions(width_mm=100.0, depth_mm=100.0, height_mm=100.0, wall_mm=2.0)
+        proj.bom = [
+            BOMItem("Electronics", "External Power Adapter", "24V 10A (240W) 5.5x2.1mm barrel plug", 1, 45.0, 14.0),
+            BOMItem("Actuator", "24V High-Power Motor", "24V DC (200W) continuous motor", 1, 80.0, 28.0),
+        ]
+        res = run_universal_engineering_checks(proj)
+        self.assertFalse(res["passed"])
+        checks = {i["check"] for i in res["issues"]}
+        self.assertIn("connector_ampacity_exceeded", checks)
+        self.assertIn("thermal_equilibrium_exceeded", checks)
+        self.assertEqual(res["electrical_and_thermal"]["recommended_min_wire_gauge"], "16 AWG")
+
+        # 2. Larger ventilated aluminum enclosure + 6-pin Molex plug clears both ampacity and thermal checks
+        proj.enclosure = EnclosureDimensions(width_mm=240.0, depth_mm=260.0, height_mm=260.0, wall_mm=2.0)
+        proj.bom = [
+            BOMItem("Electronics", "External Power Brick", "24V 12A (280W) 6-pin Molex Mini-Fit", 1, 70.0, 20.0),
+            BOMItem("Actuator", "24V Brushless Motor + Cooling Fan", "24V DC (200W) motor with aluminum heatsink and fan", 1, 90.0, 30.0),
+        ]
+        res_ok = run_universal_engineering_checks(proj)
+        self.assertTrue(res_ok["passed"], res_ok["issues"])
+        self.assertLess(res_ok["electrical_and_thermal"]["estimated_temp_rise_c"], 28.0)
+
+    def test_rotational_power_conservation(self) -> None:
+        proj = make_synthetic_complete_project()
+        # Impossible motor claim: 5.0 N-m at 3000 RPM = 1,570.8 W mechanical on a 100 W motor!
+        proj.bom = [
+            BOMItem("Drivetrain", "Overstated Spindle Motor", "24V DC (100W) 3000 RPM 5.0 N-m torque", 1, 50.0, 18.0),
+        ]
+        bad = run_universal_engineering_checks(proj)
+        self.assertFalse(bad["passed"])
+        self.assertIn("rotational_power_conservation", {i["check"] for i in bad["issues"]})
+
+        # Physically consistent motor: 1.27 N-m at 1500 RPM = 199.5 W on a 200 W motor
+        proj.bom = [
+            BOMItem("Drivetrain", "Consistent Brushless Motor", "24V DC (200W) 1500 RPM 1.27 N-m", 1, 120.0, 44.0),
+        ]
+        good = run_universal_engineering_checks(proj)
+        self.assertTrue(good["passed"], good["issues"])
+        self.assertEqual(len(good["rotational_mechanics"]), 1)
+        self.assertTrue(good["rotational_mechanics"][0]["physically_consistent"])
+
+    def test_3d_packing_density_and_rss_tolerance_stackup(self) -> None:
+        proj = make_synthetic_complete_project()
+        proj.enclosure = EnclosureDimensions(width_mm=120.0, depth_mm=120.0, height_mm=120.0, wall_mm=2.0)
+        proj.bom = [
+            BOMItem("SubA", "Block A", "100x100x70 mm solid module", 1, 20.0, 8.0),
+            BOMItem("SubB", "Block B", "100x100x70 mm solid module", 1, 20.0, 8.0),
+        ]
+        proj.tolerance_chains = [
+            ToleranceChain(
+                name="Coaxial Spindle Runout",
+                feature_tolerances_mm=[0.02, 0.02, 0.02],
+                max_allowable_mm=0.025,
+            )
+        ]
+        res = run_universal_engineering_checks(proj)
+        self.assertFalse(res["passed"])
+        checks = {i["check"] for i in res["issues"]}
+        self.assertIn("volume_packing_conservation", checks)
+        self.assertIn("tolerance_stackup_exceeded", checks)
+
+        # Tightening tolerances to +/-0.005 mm passes both worst-case (0.015) and RSS (0.0087) <= 0.025
+        proj.enclosure = EnclosureDimensions(width_mm=240.0, depth_mm=240.0, height_mm=240.0, wall_mm=2.0)
+        proj.tolerance_chains = [
+            ToleranceChain(
+                name="Coaxial Spindle Runout",
+                feature_tolerances_mm=[0.005, 0.005, 0.005],
+                max_allowable_mm=0.025,
+            )
+        ]
+        res_ok = run_universal_engineering_checks(proj)
+        self.assertTrue(res_ok["passed"], res_ok["issues"])
+        self.assertEqual(res_ok["packing_and_tolerances"]["tolerance_chains"][0]["status"], "PASS")
+
+    def test_interface_contracts_fmea_dfma_and_mcp_roundtrip(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "uni_ws"
+            proj = make_synthetic_complete_project()
+            proj.bom = [
+                BOMItem("Power", "24V Brick", "24V DC 10A 6-pin Molex", 1, 50.0, 18.0, part_code="P01"),
+                BOMItem("Hardware", "Mixed Screws", "M2, M3, M4, M5 screws", 1, 5.0, 1.0, part_code="P02"),
+            ]
+            save_project(proj, ws)
+
+            # Record mismatched mechanical & overloaded electrical interface contracts via MCP
+            dispatch_tool(
+                "phyre_record_interface_contract",
+                {
+                    "project_path": str(ws),
+                    "interface_id": "IF-MECH-01",
+                    "domain": "mechanical_fit",
+                    "source_part": "P01",
+                    "target_part": "P02",
+                    "source_spec": "14.0 mm motor shaft",
+                    "target_spec": "15.0 mm bearing bore",
+                },
+            )
+            ic_res = dispatch_tool(
+                "phyre_record_interface_contract",
+                {
+                    "project_path": str(ws),
+                    "interface_id": "IF-PWR-01",
+                    "domain": "electrical_power",
+                    "source_part": "P01",
+                    "target_part": "C01",
+                    "source_spec": "24V DC 6-pin Molex",
+                    "target_spec": "24V DC barrel jack",
+                    "max_rating": 5.0,
+                    "operating_value": 8.3,
+                    "unit": "A",
+                },
+            )
+            eng_res = dispatch_tool(
+                "phyre_record_engineering_analysis",
+                {
+                    "project_path": str(ws),
+                    "tolerance_chains": [
+                        {"name": "Gap Stack", "feature_tolerances_mm": [0.05, 0.05], "max_allowable_mm": 0.08}
+                    ],
+                    "fmea_items": [
+                        {
+                            "failure_mode": "Open-lid rotating hazard",
+                            "effect": "Operator injury",
+                            "cause": "Lid removed while spinning",
+                            "severity": 9,
+                            "occurrence": 4,
+                            "detection": 5,
+                            "hardware_safeguard": "",
+                            "verification_test": "",
+                        }
+                    ],
+                },
+            )
+            self.assertEqual(ic_res["total_interfaces"], 2)
+            self.assertEqual(eng_res["fmea_items_count"], 1)
+
+            reloaded = load_project(ws)
+            check = run_universal_engineering_checks(reloaded)
+            self.assertFalse(check["passed"])
+            checks = {i["check"] for i in check["issues"]}
+            self.assertIn("interface_contract_mismatch", checks)
+            self.assertIn("interface_contract_overload", checks)
+            self.assertIn("fmea_unmitigated_hazard", checks)
+            self.assertIn("dfma_fastener_proliferation", checks)
+            self.assertIn("tolerance_stackup_worst_case", checks)
+
+            # Mitigating FMEA hazard and fixing contracts clears errors
+            reloaded.interface_contracts = [
+                InterfaceContract("IF-MECH-01", "mechanical_fit", "P01", "P02", "14.0 mm shaft", "14.0 mm coupler bore", 12.0, 2.0, "N-m", 1.5),
+                InterfaceContract("IF-PWR-01", "electrical_power", "P01", "C01", "24V DC 6-pin Molex", "24V DC 6-pin Molex receptacle", 13.0, 8.3, "A", 1.25),
+            ]
+            reloaded.fmea_items = [
+                FMEAItem("Open-lid rotating hazard", "Operator injury", "Lid removed", 9, 2, 2, "Hardware series microswitch interlock", "Lid cutoff bench test")
+            ]
+            reloaded.tolerance_chains = [ToleranceChain("Gap Stack", [0.02, 0.02], 0.08)]
+            reloaded.bom[1].specification = "M4 stainless screws only"
+            clean = run_universal_engineering_checks(reloaded)
+            self.assertTrue(clean["passed"], clean["issues"])
+            self.assertEqual(len(clean["issues"]), 0, clean["issues"])
+
+
+if __name__ == "__main__":
+    unittest.main()

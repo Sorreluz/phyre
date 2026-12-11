@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .engineering import run_universal_engineering_checks
 from .models import PhysicalProject
 
 # Patterns to extract dimensional, electrical, and hydraulic claims from specifications.
@@ -780,11 +781,13 @@ def check_interface_mating(project: PhysicalProject) -> list[dict[str, Any]]:
 
 
 def run_physical_sanity_checks(project: PhysicalProject) -> dict[str, Any]:
-    """Run all automated physical reality and interface-mating checks on a project specification."""
+    """Run all automated physical reality, interface-mating, and universal engineering-law checks."""
+    universal = run_universal_engineering_checks(project)
     issues = (
         check_geometry_fit(project)
         + check_airflow_and_power(project)
         + check_interface_mating(project)
+        + universal["issues"]
     )
     errors = [i for i in issues if i["severity"] == "ERROR"]
     warnings = [i for i in issues if i["severity"] == "WARNING"]
@@ -803,6 +806,9 @@ def run_physical_sanity_checks(project: PhysicalProject) -> dict[str, Any]:
         "error_count": len(errors),
         "warning_count": len(warnings),
         "issues": issues,
+        "universal_engineering": {
+            k: v for k, v in universal.items() if k != "issues"
+        },
         "landed_cost_1k": landed,
         "sourcing_readiness": {
             "total_parts": len(project.bom),

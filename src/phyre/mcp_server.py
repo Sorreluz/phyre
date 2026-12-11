@@ -25,11 +25,14 @@ from .models import (
     EvidenceClaim,
     FailureMode,
     FirstPrinciplesProposal,
+    FMEAItem,
+    InterfaceContract,
     PatentRecord,
     ProductTeardown,
     RawMaterialItem,
     RedTeamAudit,
     SubsystemComparison,
+    ToleranceChain,
     TradeoffDecision,
     ValidationTest,
 )
@@ -461,6 +464,72 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["project_path"],
         },
     },
+    {
+        "name": "phyre_record_interface_contract",
+        "description": "Record a typed part-to-part Interface Control Document (ICD) contract (electrical power/signal, mechanical fit, fluid/pneumatic, or thermal path) for automated mating and safety-factor verification.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "interface_id": {"type": "string", "description": "Unique interface ID (e.g., IF-01)"},
+                "domain": {
+                    "type": "string",
+                    "enum": ["electrical_power", "electrical_signal", "mechanical_fit", "fluid_pneumatic", "thermal_path"],
+                },
+                "source_part": {"type": "string"},
+                "target_part": {"type": "string"},
+                "source_spec": {"type": "string"},
+                "target_spec": {"type": "string"},
+                "max_rating": {"type": "number", "default": 0.0},
+                "operating_value": {"type": "number", "default": 0.0},
+                "unit": {"type": "string", "default": ""},
+                "safety_factor_min": {"type": "number", "default": 1.25},
+                "notes": {"type": "string", "default": ""},
+            },
+            "required": ["project_path", "interface_id", "domain", "source_part", "target_part", "source_spec", "target_spec"],
+        },
+    },
+    {
+        "name": "phyre_record_engineering_analysis",
+        "description": "Record universal 1D dimensional tolerance stack-up chains (worst-case & root-sum-square) and Failure Mode & Effects Analysis (FMEA) risk items.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "tolerance_chains": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "feature_tolerances_mm": {"type": "array", "items": {"type": "number"}},
+                            "max_allowable_mm": {"type": "number"},
+                            "notes": {"type": "string"},
+                        },
+                        "required": ["name", "feature_tolerances_mm", "max_allowable_mm"],
+                    },
+                },
+                "fmea_items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "failure_mode": {"type": "string"},
+                            "effect": {"type": "string"},
+                            "cause": {"type": "string"},
+                            "severity": {"type": "integer"},
+                            "occurrence": {"type": "integer"},
+                            "detection": {"type": "integer"},
+                            "hardware_safeguard": {"type": "string"},
+                            "verification_test": {"type": "string"},
+                        },
+                        "required": ["failure_mode", "effect", "cause", "severity", "occurrence", "detection"],
+                    },
+                },
+            },
+            "required": ["project_path"],
+        },
+    },
 ]
 
 
@@ -771,6 +840,61 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             learnings_path=args.get("learnings_path") or None,
             persist_learning=bool(args.get("persist_learning", True)),
         )
+
+    if name == "phyre_record_interface_contract":
+        project = load_project(args["project_path"])
+        ic = InterfaceContract(
+            interface_id=args["interface_id"],
+            domain=args["domain"],
+            source_part=args["source_part"],
+            target_part=args["target_part"],
+            source_spec=args["source_spec"],
+            target_spec=args["target_spec"],
+            max_rating=float(args.get("max_rating", 0.0)),
+            operating_value=float(args.get("operating_value", 0.0)),
+            unit=args.get("unit", ""),
+            safety_factor_min=float(args.get("safety_factor_min", 1.25)),
+            notes=args.get("notes", ""),
+        )
+        project.interface_contracts = [x for x in project.interface_contracts if x.interface_id != ic.interface_id]
+        project.interface_contracts.append(ic)
+        save_project(project, args["project_path"])
+        return {
+            "recorded_interface": ic.interface_id,
+            "total_interfaces": len(project.interface_contracts),
+            "physical_sanity": run_physical_sanity_checks(project),
+        }
+
+    if name == "phyre_record_engineering_analysis":
+        project = load_project(args["project_path"])
+        for tc_raw in args.get("tolerance_chains", []):
+            tc = ToleranceChain(
+                name=tc_raw["name"],
+                feature_tolerances_mm=[float(x) for x in tc_raw.get("feature_tolerances_mm", [])],
+                max_allowable_mm=float(tc_raw["max_allowable_mm"]),
+                notes=tc_raw.get("notes", ""),
+            )
+            project.tolerance_chains = [x for x in project.tolerance_chains if x.name != tc.name]
+            project.tolerance_chains.append(tc)
+        for fm_raw in args.get("fmea_items", []):
+            fi = FMEAItem(
+                failure_mode=fm_raw["failure_mode"],
+                effect=fm_raw["effect"],
+                cause=fm_raw["cause"],
+                severity=int(fm_raw.get("severity", 5)),
+                occurrence=int(fm_raw.get("occurrence", 3)),
+                detection=int(fm_raw.get("detection", 4)),
+                hardware_safeguard=fm_raw.get("hardware_safeguard", ""),
+                verification_test=fm_raw.get("verification_test", ""),
+            )
+            project.fmea_items = [x for x in project.fmea_items if x.failure_mode != fi.failure_mode]
+            project.fmea_items.append(fi)
+        save_project(project, args["project_path"])
+        return {
+            "tolerance_chains_count": len(project.tolerance_chains),
+            "fmea_items_count": len(project.fmea_items),
+            "physical_sanity": run_physical_sanity_checks(project),
+        }
 
     raise KeyError(f"Unknown tool: {name}")
 

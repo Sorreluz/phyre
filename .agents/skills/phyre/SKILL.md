@@ -47,11 +47,16 @@ Every Stage 3 proposal MUST pass `phyre_red_team_audit` before entering the spec
 1. Resolve subsystem conflicts via `phyre_record_tradeoff`.
 2. Supply mechanical/hydraulic and electrical Mermaid schematics.
 
-### Stage 6: Hardware-as-Code (Parts List, Enclosure & Physics Check)
+### Stage 6: Hardware-as-Code & Universal Engineering Laws (Mandatory Physics & Math Gate)
 1. Call `phyre_set_materials_and_physics` with governing physical limits and raw commodity material masses (use `phyre_lookup_material` for reference commodity prices).
 2. Record every prototype and production component via `phyre_record_bom_item` (prototype, 1k, and 10k unit costs).
 3. Set exact outer enclosure dimensions and controller operating states via `phyre_set_enclosure_and_firmware`.
-4. Run `phyre_analyze_project` and confirm `physical_sanity.passed` is true (zero enclosure fit errors, zero parallel fan-array overflows, realistic loaded performance, and adequate power supply wattage). Fix any geometry or physics contradictions before proceeding.
+4. **Apply Universal Engineering, Math & Physics Frameworks (applies to every product category):**
+   - **Conservation of Energy, Ohm's Law & Thermal Equilibrium:** Verify total power budget, bus current ($I = P/V$), connector ampacity (never exceed ~5 A on standard barrel plugs), copper wire gauge, and steady-state enclosure heat rejection ($\Delta T = Q_{\text{waste}} / (h \cdot A)$).
+   - **Classical Mechanics & Dimensional Stack-Up:** Verify rotational power consistency ($P_{\text{mech}} = \tau \cdot \omega \le P_{\text{elec}}$), 3D internal packing density ($\le 65\text{–}75\%$), and record critical 1D dimensional tolerance chains via `phyre_record_engineering_analysis` (worst-case $\sum |t_i|$ and root-sum-square $\sqrt{\sum t_i^2}$).
+   - **Typed Interface Control Document (ICD) Graph:** Record every critical part-to-part boundary via `phyre_record_interface_contract` (`electrical_power`, `electrical_signal`, `mechanical_fit`, `fluid_pneumatic`, `thermal_path`) with exact datasheet mating specs and safety-factor margins ($\text{rating} / \text{load} \ge 1.25$).
+   - **Failure Mode & Effects Analysis (FMEA) & Design for Assembly (DFMA):** Log critical hazards via `phyre_record_engineering_analysis` so every high-severity failure ($\text{Severity} \ge 8$ or $\text{RPN} \ge 120$) has an explicit hardware safeguard or linked Stage 7 bench test, and consolidate metric fastener sizes to 1–2 standards.
+5. Run `phyre_analyze_project` and confirm `physical_sanity.passed` and `code_verification.passed` are both true (zero geometry/packing errors, zero thermal/ampacity/mechanics violations, zero interface contract mismatches, and passing C++ compiler + silicon-safe microcontroller pin checks). Fix any contradiction before proceeding.
 
 ### Stage 7: Autonomous Prototype Execution & IKEA-Style Modular Build Manual
 Drive every software, sourcing, and documentation step automatically without asking the human to copy prompts or press workflow buttons:

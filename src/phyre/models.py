@@ -233,6 +233,51 @@ class ValidationTest:
 
 
 @dataclass
+class InterfaceContract:
+    """Universal typed part-to-part interface edge (electrical, mechanical, fluid, thermal, or signal)."""
+
+    interface_id: str                       # e.g., "IF-01"
+    domain: str                             # electrical_power | electrical_signal | mechanical_fit | fluid_pneumatic | thermal_path
+    source_part: str                        # Part code or item name (e.g., "P03")
+    target_part: str                        # Part code or item name (e.g., "C03")
+    source_spec: str                        # e.g., "24V DC, 6-pin Molex Mini-Fit, 11.7A max" or "14.0 mm shaft"
+    target_spec: str                        # e.g., "24V DC, 6-pin Molex Mini-Fit receptacle, 12A rated" or "14.0 mm bore"
+    max_rating: float = 0.0                 # Rated capacity (A, W, N-m, bar, C)
+    operating_value: float = 0.0            # Peak operating demand in same units
+    unit: str = ""                          # e.g., "A", "W", "mm", "bar", "N-m"
+    safety_factor_min: float = 1.25         # Required design margin (rating / operating >= safety_factor_min)
+    notes: str = ""
+
+
+@dataclass
+class ToleranceChain:
+    """1D dimensional tolerance stack-up (worst-case and root-sum-square statistical analysis)."""
+
+    name: str                               # e.g., "Burr Coaxial Runout Stack-Up"
+    feature_tolerances_mm: list[float] = field(default_factory=list)  # +/- mm per mating feature
+    max_allowable_mm: float = 0.05          # Functional ceiling (+/- mm)
+    notes: str = ""
+
+
+@dataclass
+class FMEAItem:
+    """Failure Mode and Effects Analysis record (Severity x Occurrence x Detection = Risk Priority Number)."""
+
+    failure_mode: str
+    effect: str
+    cause: str
+    severity: int = 5                       # 1 (minor) to 10 (safety/hazard)
+    occurrence: int = 3                     # 1 (rare) to 10 (frequent)
+    detection: int = 4                      # 1 (certain detection) to 10 (undetectable)
+    hardware_safeguard: str = ""            # Physical interlock, fuse, thermal cutoff, mechanical stop
+    verification_test: str = ""             # Linked Stage 7 bench test name
+
+    @property
+    def risk_priority_number(self) -> int:
+        return int(self.severity) * int(self.occurrence) * int(self.detection)
+
+
+@dataclass
 class EnclosureDimensions:
     width_mm: float = 200.0
     depth_mm: float = 350.0
@@ -279,6 +324,10 @@ class PhysicalProject:
     # Stage 7: Physical Validation Plan & Modular IKEA Assembly Guide
     validation_tests: list[ValidationTest] = field(default_factory=list)
     assembly_modules: list[AssemblyModule] = field(default_factory=list)
+    # Universal Engineering, Math & Physics Models (ICD graph, tolerance stack-ups, FMEA risk matrix)
+    interface_contracts: list[InterfaceContract] = field(default_factory=list)
+    tolerance_chains: list[ToleranceChain] = field(default_factory=list)
+    fmea_items: list[FMEAItem] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -353,4 +402,13 @@ class PhysicalProject:
                 ValidationTest(**vt) for vt in data.get("validation_tests", [])
             ],
             assembly_modules=modules,
+            interface_contracts=[
+                InterfaceContract(**ic) for ic in data.get("interface_contracts", [])
+            ],
+            tolerance_chains=[
+                ToleranceChain(**tc) for tc in data.get("tolerance_chains", [])
+            ],
+            fmea_items=[
+                FMEAItem(**fi) for fi in data.get("fmea_items", [])
+            ],
         )

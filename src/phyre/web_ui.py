@@ -2315,6 +2315,19 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     ).join("");
     const physLimits = (P.physics_limits || []).map((l) => `<li>${esc(l)}</li>`).join("");
     const cv = A.code_verification || null;
+    const ue = ps.universal_engineering || null;
+    const et = ue ? (ue.electrical_and_thermal || {}) : {};
+    const pt = ue ? (ue.packing_and_tolerances || {}) : {};
+    const uniMetricsHtml = (ue && (et.estimated_load_watts > 0 || pt.internal_volume_liters > 0)) ? `
+      <div class="col-label" style="margin-top:14px;">Universal Physics &amp; Engineering Laws</div>
+      <div class="trust-row" style="margin-top:6px;">
+        ${et.estimated_bus_current_a > 0 ? `<span class="pill">Ohm's law: ${et.estimated_bus_current_a} A · min wire ${esc(et.recommended_min_wire_gauge || "")}</span>` : ""}
+        ${et.estimated_temp_rise_c > 0 ? `<span class="pill ${et.estimated_temp_rise_c > 28 ? "pill-amber" : "pill-green"}">Thermal rise: +${et.estimated_temp_rise_c} °C</span>` : ""}
+        ${pt.internal_volume_liters > 0 ? `<span class="pill">Internal volume: ${pt.internal_volume_liters} L</span>` : ""}
+        ${(ue.interface_contracts || []).length ? `<span class="pill">Interface contracts: ${ue.interface_contracts.length}</span>` : ""}
+        ${(pt.tolerance_chains || []).length ? `<span class="pill">Tolerance stack-ups: ${pt.tolerance_chains.length}</span>` : ""}
+      </div>
+    ` : "";
     const codeVerifHtml = cv ? `
       <div class="col-label" style="margin-top:14px;">Generated Code &amp; Interface Verification</div>
       <div class="trust-row" style="margin-top:6px;">
@@ -2328,14 +2341,15 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     ` : "";
     document.getElementById("proof-sanity").innerHTML = `
       <div class="proof-top">
-        <div class="proof-title">Geometry, Power, Interface Mating &amp; Code Verification</div>
+        <div class="proof-title">Universal Engineering Laws, Interface Mating &amp; Code Verification</div>
         <span class="pill ${physOk && (!cv || cv.passed) ? "pill-green" : (ps.passed && (!cv || cv.passed)) ? "pill-amber" : "pill-red"}">
           <span class="dot"></span>${physOk && (!cv || cv.passed) ? "All checks passed" : ps.passed ? ps.warning_count + " warning" : ps.error_count + " error"}
         </span>
       </div>
       ${sanityIssues
         ? `<ul class="plain-list" style="margin-bottom:10px;">${sanityIssues}</ul>`
-        : `<p class="proof-body" style="margin-bottom:10px;">All declared components fit inside the ${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm frame, match power and interface ratings, and cross-reference cleanly across assembly modules.</p>`}
+        : `<p class="proof-body" style="margin-bottom:10px;">All declared components fit inside the ${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm frame, obey electrical/thermal/mechanical conservation laws, and cross-reference cleanly across assembly modules.</p>`}
+      ${uniMetricsHtml}
       ${codeVerifHtml}
       ${physLimits ? `<div class="col-label" style="margin-top:14px;">Governing Physical Limits</div><ul class="plain-list">${physLimits}</ul>` : ""}
     `;
