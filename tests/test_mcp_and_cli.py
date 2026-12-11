@@ -146,7 +146,7 @@ class TestMCPAndCLI(unittest.TestCase):
             html_text = Path(html_out).read_text(encoding="utf-8")
             self.assertIn("OpenRO-1", html_text)
             self.assertIn("US10532941B2", html_text)
-            self.assertIn("Chesterton's Fence", html_text)
+            self.assertIn("First principles", html_text)
             self.assertIn('id="phyre-data"', html_text)
 
 
