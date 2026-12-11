@@ -116,33 +116,35 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             self.assertTrue(Path(artifacts["firmware_starter_cpp"]).is_file())
             self.assertIn("enum class SystemState", Path(artifacts["firmware_starter_cpp"]).read_text(encoding="utf-8"))
             dash_html = Path(artifacts["dashboard_html"]).read_text(encoding="utf-8")
-            self.assertIn("Step-by-Step Prototype Build Guide", dash_html)
-            self.assertIn("Panel Cut Sheet", dash_html)
-            self.assertIn("Human action", dash_html)
-            self.assertIn("Automated agent", dash_html)
-            self.assertNotIn("Copy prompt", dash_html)
+            self.assertIn("Build Manual", dash_html)
+            self.assertIn("Engineering Proof", dash_html)
+            self.assertIn("Parts &amp; tools before you start", dash_html)
+            self.assertIn("Exploded", dash_html)
             self.assertIn("Measure on your desk", dash_html)
             self.assertIn("Stage parts order", dash_html)
-            self.assertIn("Build & upload code", dash_html)
+            self.assertIn("Build &amp; upload code", dash_html)
+            self.assertNotIn("Copy prompt", dash_html)
+            self.assertNotIn("Automated agent", dash_html)
 
-            # Verify direct supplier URLs and safe local step automation
+            # Verify direct supplier URLs and safe local step automation (server builds agent instructions)
             self.assertIn("digikey.com", build_supplier_url("Sensor", "3.3V", "DigiKey"))
             self.assertIn("mcmaster.com", build_supplier_url("Gasket", "EPDM", "McMaster-Carr"))
             self.assertIn("sendcutsend.com", build_supplier_url("Frame", "1mm", "SendCutSend"))
 
             pf = save_project(proj, tmp)
             with mock.patch.dict(os.environ, {"PHYRE_AGENT_CMD": "none"}):
-                res_step1 = execute_local_action(pf, "run_step", {"step": 1, "instruction": "Stage parts"})
+                res_step1 = execute_local_action(pf, "run_step", {"step": 1})
                 self.assertTrue(res_step1["ok"])
                 self.assertFalse(res_step1["dispatch"]["dispatched"])
                 self.assertTrue((Path(tmp) / "order_manifest.json").is_file())
-                self.assertTrue((Path(tmp) / "agent_runs" / "step_1_task.json").is_file())
+                task1_text = (Path(tmp) / "agent_runs" / "step_1_task.json").read_text(encoding="utf-8")
+                self.assertIn("order_manifest.json", task1_text)
 
-                res_step3 = execute_local_action(pf, "run_step", {"step": 3, "instruction": "Wire netlist"})
+                res_step3 = execute_local_action(pf, "run_step", {"step": 3})
                 self.assertTrue(res_step3["ok"])
                 self.assertTrue((Path(tmp) / "wiring_netlist.json").is_file())
 
-                res_step5 = execute_local_action(pf, "run_step", {"step": 5, "instruction": "Re-verify"})
+                res_step5 = execute_local_action(pf, "run_step", {"step": 5})
                 self.assertTrue(res_step5["ok"])
 
             # Verify custom autonomous agent dispatch writes log output

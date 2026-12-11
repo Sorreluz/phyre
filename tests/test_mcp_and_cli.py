@@ -218,7 +218,8 @@ class TestMCPAndCLI(unittest.TestCase):
             html_text = Path(html_out).read_text(encoding="utf-8")
             self.assertIn("SYNTH-1", html_text)
             self.assertIn("US0000001B2", html_text)
-            self.assertIn("First-Principles Evaluation", html_text)
+            self.assertIn("Build Manual", html_text)
+            self.assertIn("Engineering Proof", html_text)
             self.assertIn('id="phyre-data"', html_text)
 
 
