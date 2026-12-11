@@ -45,5 +45,9 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 ## Pull Request Checklist
 1. Keep core `src/phyre/` free of required third-party dependencies.
 2. Add unit tests in `tests/` covering new functionality.
-3. Verify `PYTHONPATH=src python3 -m unittest discover -s tests -v` passes.
-4. Confirm all examples contain only public OSINT and clean-room outputs.
+3. Verify tests and clean-room compliance pass locally:
+   ```bash
+   PYTHONPATH=src python3 -m unittest discover -s tests -v
+   PYTHONPATH=src python3 -m phyre check .
+   ```
+4. Sign off your commits using the Developer Certificate of Origin (`git commit -s`), confirming you authored the work or have the right to submit it under the MIT license. CI checks every PR automatically.

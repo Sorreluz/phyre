@@ -10,4 +10,5 @@
 ## Verification Checklist
 - [ ] Core `src/phyre/` remains zero-dependency (Python 3.10+ stdlib)
 - [ ] `PYTHONPATH=src python3 -m unittest discover -s tests -v` passes
-- [ ] All showcase claims use public OSINT only (`VERIFIED`/`INFERRED`/`UNKNOWN`) and pass Stage 4 Chesterton's Fence audit
+- [ ] `PYTHONPATH=src python3 -m phyre check .` passes (no forbidden binary/PDF/CAD files; all `VERIFIED` claims cite public sources; FTO & Red-Team gates pass)
+- [ ] Commits are signed off with `git commit -s` (DCO origin certification)

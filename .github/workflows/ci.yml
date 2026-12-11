@@ -21,14 +21,33 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Run unit, CLI, MCP, and Web UI tests
+      - name: Run unit, CLI, MCP, Web UI, and compliance tests
         env:
           PYTHONPATH: src
         run: python -m unittest discover -s tests -v
 
-      - name: Validate built-in OpenRO-1 showcase passes all 7 gates
+      - name: Run automated clean-room & provenance compliance gate
         env:
           PYTHONPATH: src
+        run: python -m phyre check .
+
+  dco:
+    name: Developer Certificate of Origin (PR Sign-Off)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify every PR commit contains Signed-off-by (git commit -s)
         run: |
-          python -m phyre status examples/countertop-ro-synthesis
-          python -m phyre analyze examples/countertop-ro-synthesis
+          BASE="${{ github.event.pull_request.base.sha }}"
+          HEAD="${{ github.event.pull_request.head.sha }}"
+          MISSING=$(git log --no-merges --format="%H %s" --grep="^Signed-off-by:" --invert-grep "${BASE}..${HEAD}")
+          if [ -n "$MISSING" ]; then
+            echo "ERROR: The following commits are missing a DCO 'Signed-off-by:' trailer (use 'git commit -s'):"
+            echo "$MISSING"
+            exit 1
+          fi
+          echo "All PR commits include DCO Signed-off-by trailers."

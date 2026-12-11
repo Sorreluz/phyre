@@ -10,6 +10,7 @@ from typing import Sequence
 
 from . import __version__
 from .analysis import run_full_analysis
+from .compliance import run_compliance_check
 from .generators import compile_project_artifacts
 from .mcp_server import run_stdio_server
 from .osint import build_osint_plan, lookup_fcc_id, lookup_patents_live
@@ -189,6 +190,27 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_check(args: argparse.Namespace) -> int:
+    report = run_compliance_check(args.target)
+    if args.json:
+        _print_json(report)
+        return 0 if report["passed"] else 1
+
+    status = "PASSED" if report["passed"] else "FAILED"
+    print(f"PhyRE Clean-Room Compliance Check: {status}")
+    print(f"  Target:           {report['target']}")
+    print(f"  Forbidden files:  {len(report['forbidden_files'])}")
+    for f in report["forbidden_files"]:
+        print(f"    [FAIL] Forbidden file extension: {f}")
+    print(f"  Projects checked: {report['projects_checked']}")
+    for p in report["project_results"]:
+        mark = "[OK]  " if p["passed"] else "[FAIL]"
+        print(f"    {mark} {p['project']} ({p['stages_completed']}/{p['stages_total']} stages)")
+        for err in p["errors"]:
+            print(f"           ! {err}")
+    return 0 if report["passed"] else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="phyre",
@@ -256,6 +278,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
     p_ui.add_argument("--export-html", default="", help="Export standalone static HTML file instead of serving")
     p_ui.set_defaults(func=_cmd_ui)
+
+    p_chk = sub.add_parser("check", help="Run automated clean-room, provenance, FTO, and Red-Team compliance checks")
+    p_chk.add_argument("target", nargs="?", default=".", help="Repository or project directory (default: .)")
+    p_chk.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_chk.set_defaults(func=_cmd_check)
 
     p_mcp = sub.add_parser("mcp", help="Start the stdio JSON-RPC 2.0 MCP server")
     p_mcp.set_defaults(func=lambda _args: run_stdio_server())
