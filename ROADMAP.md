@@ -1,33 +1,29 @@
-# PhyRE Public Roadmap
+# Roadmap
 
-Our mission is to build the open-source **"Reverse Engineer Anything" for the physical world**—empowering builders anywhere to deconstruct any product category, challenge industry assumptions from first principles, avoid patent & physics traps, and generate open, manufacturable hardware blueprints.
+## v0.1 — Core Pipeline & OSINT Engine (Complete)
+- [x] 7-stage schema with `VERIFIED` / `INFERRED` / `UNKNOWN` evidence tagging
+- [x] All-Elements Patent FTO check and 4-bucket constraint audit gate
+- [x] Hardware and consumable Idiot Index and volume BOM margin model
+- [x] Zero-dependency CLI (`phyre`) and stdio JSON-RPC 2.0 MCP server (12 tools, 3 prompts)
+- [x] Static HTML technical brief generator and local server (`phyre ui`)
+- [x] Reference example: `OpenRO-1` countertop reverse osmosis synthesis
 
----
+## v0.2 — Public Data Connectors & Multi-Project Library
+- [ ] Live adapters for EPO Espacenet, iFixit API, FCC OET exhibit index, and component distributor pricing
+- [ ] Built-in commodity raw-material cost table (polymers, alloys, glass, battery cells, PCBs)
+- [ ] Additional reference examples across distinct engineering domains (thermal, aerodynamics, electromechanical, power electronics)
+- [ ] Multi-project index view in `phyre ui`
 
-## v0.1 — Zero-Hardware OSINT + 7-Stage Core *(Current)*
-- [x] Typed 7-stage pipeline with `[VERIFIED]` / `[INFERRED]` / `[UNKNOWN]` evidence tracking
-- [x] Mandatory **All-Elements Patent FTO** and **Chesterton's Fence 4-Bucket Red-Team** gates
-- [x] Quantitative **Idiot Index** (hardware + recurring consumables) and **BOM Should-Cost / Channel Multiplier** engine
-- [x] Zero-dependency CLI (`phyre`) & stdio JSON-RPC 2.0 **MCP Server** (12 tools + 3 prompts)
-- [x] Local **Visual Web Studio** (`phyre ui`) + self-contained static HTML dashboard exporter
-- [x] Flagship showcase: `AquaTru Carafe Alkaline` + 4 rivals → `OpenRO-1` clean-room spec, BOM, and `CadQuery` starter
+## v0.3 — Physical Teardown Ingestion
+- [ ] Structured ingestion for measured dimensions, weights, tolerances, and bench test results
+- [ ] PCB component OCR workflow mapping IC markings to datasheets and power trees
+- [ ] Firmware analysis bridge (`binwalk` / `Ghidra`)
 
-## v0.2 — Live Public Connectors & Community Showcase Library *(Next)*
-- [ ] Live connectors for **EPO Espacenet**, **iFixit API**, **FCC OET exhibit index**, and **DigiKey / LCSC** BOM pricing
-- [ ] Commodity raw-material database (metals, polymers, glass, batteries, PCBs) for instant Idiot-Index estimation
-- [ ] 5+ community-contributed category showcases (espresso machine, HEPA air purifier, smart lock, robotic vacuum, portable power station)
-- [ ] Multi-project library switcher in the Local Web Studio
+## v0.4 — Automated CAD & Schematic Synthesis
+- [ ] `KiCad` / `SKiDL` starter schematic export from Stage 5 electrical graphs
+- [ ] Parametric `CadQuery` / `build123d` subsystem library
+- [ ] Regulatory pre-compliance checklists (UL, CE, FCC Part 15, NSF/ANSI, RoHS)
 
-## v0.3 — Multimodal Physical Capture (Closing the Final ~20% Gap)
-- [ ] Optional physical-teardown ingestion mode: high-res PCB photo IC-marking OCR → automatic datasheet & power-tree mapping
-- [ ] Caliper / ArUco photo dimension extraction & tolerance logging
-- [ ] Firmware extraction bridge (`binwalk` + `Ghidra` / REA MCP integration for smart appliances)
-
-## v0.4 — Automated Hardware-as-Code Synthesis
-- [ ] `KiCad` / `SKiDL` starter schematic generation from electrical block graphs
-- [ ] `CadQuery` / `build123d` parametric sub-assembly library (pumps, fans, filter vessels, PCBs, fasteners) with in-browser 3D preview
-- [ ] DFM & regulatory pre-checklists (UL, CE, FCC Part 15, NSF/ANSI, RoHS)
-
-## v1.0 — Open Hardware Commons
-- [ ] Community-verified bench test logs linked directly to Stage 7 validation plans
-- [ ] One-click RFQ / prototype ordering pack export (JLCPCB, PCBWay, Xometry, DigiKey)
+## v1.0 — Verified Open Hardware Library
+- [ ] Link empirical bench test logs directly to Stage 7 validation criteria
+- [ ] Exportable RFQ and prototype ordering packages (PCBA, CNC/3D printing, off-the-shelf BOM)
