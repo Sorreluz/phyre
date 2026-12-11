@@ -188,10 +188,39 @@ class BOMItem:
     notes: str = ""
     part_number: str = ""
     order_url: str = ""
+    part_code: str = ""                     # IKEA-style manual reference code (e.g., P01, C01)
+    acquisition_type: str = "off_the_shelf" # off_the_shelf | custom_fabricated
 
     @property
     def proto_total_usd(self) -> float:
         return round(self.proto_qty * self.proto_unit_usd, 2)
+
+
+@dataclass
+class AssemblyStep:
+    """Single atomic IKEA-style assembly step inside a subassembly module."""
+
+    step_number: int
+    title: str
+    action: str
+    parts_used: list[str] = field(default_factory=list)   # e.g., ["P01 x1", "P06 x4"]
+    zoom_detail: str = ""                                 # Magnified tight-fit connection detail
+    dont_do: str = ""                                     # Explicit red-X mistake prevention
+    check_before_next: str = ""                           # Quick sanity verification before moving on
+
+
+@dataclass
+class AssemblyModule:
+    """Standalone IKEA subassembly module built independently, then joined in final integration."""
+
+    module_id: str                                        # e.g., "M1", "M2", "M3", "FINAL"
+    title: str                                            # e.g., "Base Power & Pump Module"
+    outcome_label: str                                    # e.g., "Completed Base Power Module [M1]"
+    estimated_minutes: int = 15
+    is_final_integration: bool = False
+    input_modules: list[str] = field(default_factory=list)
+    parts_used: list[str] = field(default_factory=list)
+    steps: list[AssemblyStep] = field(default_factory=list)
 
 
 @dataclass
@@ -247,8 +276,9 @@ class PhysicalProject:
     # Stage 6: Hardware-as-Code (BOM + CAD)
     bom: list[BOMItem] = field(default_factory=list)
     enclosure: EnclosureDimensions = field(default_factory=EnclosureDimensions)
-    # Stage 7: Physical Validation Plan
+    # Stage 7: Physical Validation Plan & Modular IKEA Assembly Guide
     validation_tests: list[ValidationTest] = field(default_factory=list)
+    assembly_modules: list[AssemblyModule] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -270,6 +300,15 @@ class PhysicalProject:
             if isinstance(enc_data, dict)
             else EnclosureDimensions()
         )
+
+        modules: list[AssemblyModule] = []
+        for m in data.get("assembly_modules", []):
+            m_copy = dict(m)
+            m_copy["steps"] = [
+                AssemblyStep(**st) if isinstance(st, dict) else st
+                for st in m_copy.get("steps", [])
+            ]
+            modules.append(AssemblyModule(**m_copy))
 
         return cls(
             project_name=data["project_name"],
@@ -313,4 +352,5 @@ class PhysicalProject:
             validation_tests=[
                 ValidationTest(**vt) for vt in data.get("validation_tests", [])
             ],
+            assembly_modules=modules,
         )

@@ -116,7 +116,7 @@ Every workspace compiles to a self-contained, zero-dependency visual **Build Man
 
 ## MCP tools (`phyre mcp`)
 
-PhyRE exposes **22 tools** and **3 prompts** (`full_7_stage_category_re`, `stage_3_first_principles`, `stage_4_chestertons_fence`) over stdio JSON-RPC 2.0:
+PhyRE exposes **23 tools** and **3 prompts** (`full_7_stage_category_re`, `stage_3_first_principles`, `stage_4_chestertons_fence`) over stdio JSON-RPC 2.0:
 
 | Stage | Tools |
 | :--- | :--- |
@@ -125,7 +125,7 @@ PhyRE exposes **22 tools** and **3 prompts** (`full_7_stage_category_re`, `stage
 | **2. Matrix & Patents** | `phyre_record_subsystem`, `phyre_record_patent` |
 | **3. First Principles** | `phyre_lookup_materials`, `phyre_set_materials_and_physics`, `phyre_calculate_idiot_index`, `phyre_record_first_principles` |
 | **4. Constraint Audit** | `phyre_red_team_audit` |
-| **5–7. Synthesis & Export** | `phyre_record_tradeoff`, `phyre_record_bom_item`, `phyre_set_enclosure_and_firmware`, `phyre_record_validation_test`, `phyre_analyze_project`, `phyre_compile_dossier` |
+| **5–7. Synthesis & Export** | `phyre_record_tradeoff`, `phyre_record_bom_item`, `phyre_set_enclosure_and_firmware`, `phyre_record_assembly_module`, `phyre_record_validation_test`, `phyre_analyze_project`, `phyre_compile_dossier` |
 
 ## Testing & Compliance
 

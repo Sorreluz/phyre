@@ -15,6 +15,25 @@ _CFM_RE = re.compile(r"(?:>=|≥)?\s*(\d{2,4})\s*CFM", re.IGNORECASE)
 _LITER_RE = re.compile(r"(\d+(?:\.\d+)?)\s*L\b")
 _GPD_RE = re.compile(r"(\d{2,4})\s*GPD\b", re.IGNORECASE)
 _MIN_FILL_RE = re.compile(r"(?:<=|≤|<)\s*(\d+(?:\.\d+)?)\s*min", re.IGNORECASE)
+_SEARCH_URL_RE = re.compile(
+    r"(google\.com/search|/s\?k=|/result\?keywords=|/products/filter/|/search\?q=|/c/\?q=)",
+    re.IGNORECASE,
+)
+
+
+def is_direct_product_url(url: str) -> bool:
+    """Return True only if url points to a specific product page rather than a generic search or bare homepage."""
+    cleaned = (url or "").strip()
+    if not cleaned.startswith(("http://", "https://")):
+        return False
+    if _SEARCH_URL_RE.search(cleaned):
+        return False
+    # Reject bare domain homepages like https://jlcpcb.com/ with no product path
+    without_scheme = cleaned.split("://", 1)[1]
+    parts = without_scheme.split("/", 1)
+    if len(parts) < 2 or not parts[1].strip("/"):
+        return False
+    return True
 
 
 def check_geometry_fit(project: PhysicalProject) -> list[dict[str, Any]]:
@@ -119,7 +138,7 @@ def check_airflow_and_power(project: PhysicalProject) -> list[dict[str, Any]]:
                 per_fan = float(cfm_match.group(1))
                 total_open_air_cfm += per_fan * max(item.proto_qty, 1)
 
-        if any(k in lower for k in ("power supply", "adapter", "psu")):
+        if any(k in lower for k in ("power supply", "adapter", "psu", "power brick", "desktop supply")):
             for wm in _WATT_RE.finditer(text):
                 val = float(wm.group(1) or wm.group(2))
                 psu_watts = max(psu_watts, val)
@@ -136,10 +155,11 @@ def check_airflow_and_power(project: PhysicalProject) -> list[dict[str, Any]]:
                 float(m.group(1)) for m in _LITER_RE.finditer(text)
             ]
             if l_matches:
-                vol = max(l_matches) * max(item.proto_qty, 1)
+                vol = sum(l_matches) * max(item.proto_qty, 1) if len(l_matches) <= 2 else max(l_matches) * max(item.proto_qty, 1)
                 vessel_liters += vol
                 if "carafe" in lower or "clean" in lower:
-                    clean_batch_liters = max(clean_batch_liters, max(l_matches))
+                    carafe_m = re.search(r"(\d+(?:\.\d+)?)\s*L\b[^,;]*?(?:carafe|pitcher|clean)", text, re.IGNORECASE)
+                    clean_batch_liters = max(clean_batch_liters, float(carafe_m.group(1)) if carafe_m else min(l_matches))
 
         gpd_matches = [float(m.group(1)) for m in _GPD_RE.finditer(text)]
         if gpd_matches:
@@ -287,9 +307,12 @@ def run_physical_sanity_checks(project: PhysicalProject) -> dict[str, Any]:
 
     parts_1k = round(sum(b.mass_prod_1k_usd for b in project.bom), 2)
     landed = estimate_landed_factory_cost(parts_1k) if parts_1k > 0 else None
-    verified_pns = sum(1 for b in project.bom if b.part_number.strip())
-    direct_urls = sum(1 for b in project.bom if b.order_url.strip())
-    total_parts = len(project.bom)
+    off_the_shelf = [b for b in project.bom if (b.acquisition_type or "off_the_shelf") != "custom_fabricated"]
+    custom_fab = [b for b in project.bom if (b.acquisition_type or "off_the_shelf") == "custom_fabricated"]
+    verified_pns = sum(1 for b in off_the_shelf if b.part_number.strip())
+    direct_urls = sum(1 for b in off_the_shelf if is_direct_product_url(b.order_url))
+    search_or_missing_urls = [b.item for b in off_the_shelf if not is_direct_product_url(b.order_url)]
+    ots_total = len(off_the_shelf)
 
     return {
         "passed": len(errors) == 0,
@@ -298,9 +321,12 @@ def run_physical_sanity_checks(project: PhysicalProject) -> dict[str, Any]:
         "issues": issues,
         "landed_cost_1k": landed,
         "sourcing_readiness": {
-            "total_parts": total_parts,
+            "total_parts": len(project.bom),
+            "off_the_shelf_parts": ots_total,
+            "custom_fabricated_parts": len(custom_fab),
             "verified_part_numbers": verified_pns,
             "direct_order_links": direct_urls,
-            "ready_pct": round((verified_pns / total_parts) * 100.0, 1) if total_parts else 0.0,
+            "unverified_url_items": search_or_missing_urls,
+            "ready_pct": round((direct_urls / ots_total) * 100.0, 1) if ots_total else 100.0,
         },
     }

@@ -18,6 +18,8 @@ from .compliance import run_compliance_check
 from .generators import compile_project_artifacts
 from .materials import lookup_material
 from .models import (
+    AssemblyModule,
+    AssemblyStep,
     BOMItem,
     EnclosureDimensions,
     EvidenceClaim,
@@ -314,7 +316,14 @@ TOOLS: list[dict[str, Any]] = [
                 "sourcing_channel": {"type": "string"},
                 "notes": {"type": "string"},
                 "part_number": {"type": "string", "description": "Verified manufacturer part number (e.g., 'GST60A24-P1J')"},
-                "order_url": {"type": "string", "description": "Direct distributor product or datasheet URL"},
+                "order_url": {"type": "string", "description": "Direct distributor product page URL (not a search URL)"},
+                "part_code": {"type": "string", "description": "Unique IKEA-style manual part code (e.g., 'P01', 'C01')"},
+                "acquisition_type": {
+                    "type": "string",
+                    "enum": ["off_the_shelf", "custom_fabricated"],
+                    "default": "off_the_shelf",
+                    "description": "Whether this item is bought off-the-shelf or fabricated from project CAD/PCB files",
+                },
             },
             "required": ["project_path", "subsystem", "item", "specification", "proto_unit_usd", "mass_prod_1k_usd"],
         },
@@ -403,6 +412,40 @@ TOOLS: list[dict[str, Any]] = [
                 "design_language": {"type": "string"},
             },
             "required": ["project_path"],
+        },
+    },
+    {
+        "name": "phyre_record_assembly_module",
+        "description": "Record a standalone IKEA-style subassembly module (M1, M2, M3, or FINAL integration) with atomic numbered steps, part-code callouts, zoom-in connection details, and red-X error-prevention warnings.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "module_id": {"type": "string", "description": "Module code such as 'M1', 'M2', 'M3', or 'FINAL'"},
+                "title": {"type": "string", "description": "Plain module title (e.g., 'Base Power & Pump Subassembly')"},
+                "outcome_label": {"type": "string", "description": "Name of completed subassembly treated as one unit later"},
+                "estimated_minutes": {"type": "integer", "default": 15},
+                "is_final_integration": {"type": "boolean", "default": False},
+                "input_modules": {"type": "array", "items": {"type": "string"}, "description": "Completed module IDs joined in this module"},
+                "parts_used": {"type": "array", "items": {"type": "string"}, "description": "Part codes and counts for this module (e.g., ['P01 x1', 'P06 x4'])"},
+                "steps": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "step_number": {"type": "integer"},
+                            "title": {"type": "string"},
+                            "action": {"type": "string"},
+                            "parts_used": {"type": "array", "items": {"type": "string"}},
+                            "zoom_detail": {"type": "string"},
+                            "dont_do": {"type": "string"},
+                            "check_before_next": {"type": "string"},
+                        },
+                        "required": ["step_number", "title", "action"],
+                    },
+                },
+            },
+            "required": ["project_path", "module_id", "title", "outcome_label", "steps"],
         },
     },
     {
@@ -620,6 +663,8 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             notes=args.get("notes", ""),
             part_number=args.get("part_number", ""),
             order_url=args.get("order_url", ""),
+            part_code=args.get("part_code", ""),
+            acquisition_type=args.get("acquisition_type", "off_the_shelf"),
         )
         project.bom = [x for x in project.bom if x.item != item.item]
         project.bom.append(item)
@@ -689,6 +734,28 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
                 "height_mm": project.enclosure.height_mm,
             },
             "physical_sanity": run_physical_sanity_checks(project),
+        }
+
+    if name == "phyre_record_assembly_module":
+        project = load_project(args["project_path"])
+        steps = [AssemblyStep(**st) for st in args.get("steps", [])]
+        mod = AssemblyModule(
+            module_id=args["module_id"],
+            title=args["title"],
+            outcome_label=args["outcome_label"],
+            estimated_minutes=int(args.get("estimated_minutes", 15)),
+            is_final_integration=bool(args.get("is_final_integration", False)),
+            input_modules=list(args.get("input_modules", [])),
+            parts_used=list(args.get("parts_used", [])),
+            steps=steps,
+        )
+        project.assembly_modules = [m for m in project.assembly_modules if m.module_id != mod.module_id]
+        project.assembly_modules.append(mod)
+        save_project(project, args["project_path"])
+        return {
+            "recorded_module": mod.module_id,
+            "steps_count": len(mod.steps),
+            "total_modules": len(project.assembly_modules),
         }
 
     if name == "phyre_run_retrospective":

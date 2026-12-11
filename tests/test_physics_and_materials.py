@@ -13,7 +13,7 @@ from phyre.materials import lookup_material
 from phyre.mcp_server import dispatch_tool
 from phyre.models import BOMItem, EnclosureDimensions, ValidationTest
 from phyre.physics import run_physical_sanity_checks
-from phyre.pipeline import init_workspace, save_project
+from phyre.pipeline import init_workspace, load_project, save_project
 from phyre.web_ui import build_supplier_url, discover_visual_assets, render_dashboard_html
 
 
@@ -285,6 +285,54 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             learned = load_learnings(learnings_file)
             self.assertEqual(learned["runs_completed"], 1)
             self.assertIn("quantum", learned["learned_wiring_hints"])
+
+    def test_strict_direct_url_validation_and_ikea_modular_subassemblies(self) -> None:
+        from phyre.physics import is_direct_product_url
+
+        self.assertTrue(is_direct_product_url("https://www.digikey.com/en/products/detail/mean-well/GST60A24/7705193"))
+        self.assertFalse(is_direct_product_url("https://www.google.com/search?tbm=shop&q=pump"))
+        self.assertFalse(is_direct_product_url("https://www.amazon.com/s?k=carafe"))
+        self.assertFalse(is_direct_product_url("https://www.digikey.com/en/products/result?keywords=sensor"))
+        self.assertFalse(is_direct_product_url("https://jlcpcb.com/"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "mod_ws"
+            proj = make_synthetic_complete_project()
+            proj.bom = [
+                BOMItem("Fluidics", "24V Booster Pump", "24V 36W", 1, 40.0, 14.0, part_code="P01", part_number="SYNTH-P1", order_url="https://example.com/products/pump-1", acquisition_type="off_the_shelf"),
+                BOMItem("Mechanical", "Custom Aluminum Frame", "1.5 mm bent", 1, 80.0, 22.0, part_code="C01", acquisition_type="custom_fabricated"),
+            ]
+            save_project(proj, ws)
+            mod_res = dispatch_tool(
+                "phyre_record_assembly_module",
+                {
+                    "project_path": str(ws),
+                    "module_id": "M1",
+                    "title": "Base Pump Deck",
+                    "outcome_label": "Completed Base Pump Deck",
+                    "estimated_minutes": 15,
+                    "parts_used": ["P01 x1", "C01 x1"],
+                    "steps": [
+                        {
+                            "step_number": 1,
+                            "title": "Bolt pump to base",
+                            "action": "Fasten pump on four soft silicone mounts.",
+                            "parts_used": ["P01 x1"],
+                            "zoom_detail": "Compress silicone feet 1 mm only.",
+                            "dont_do": "Do not over-tighten bolts rigid against metal.",
+                            "check_before_next": "Pump flexes slightly under thumb pressure.",
+                        }
+                    ],
+                },
+            )
+            self.assertEqual(mod_res["recorded_module"], "M1")
+            reloaded = load_project(ws)
+            self.assertEqual(len(reloaded.assembly_modules), 1)
+            html_out = render_dashboard_html(reloaded)
+            self.assertIn("Buy off-the-shelf", html_out)
+            self.assertIn("Fabricate from project files", html_out)
+            self.assertIn("Base Pump Deck", html_out)
+            self.assertIn("Do not over-tighten bolts rigid against metal.", html_out)
 
 
 if __name__ == "__main__":

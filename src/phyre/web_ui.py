@@ -732,6 +732,193 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     .plain-list { margin: 0; padding-left: 18px; font-size: 0.86rem; color: var(--ink-2); }
     .plain-list li { margin-bottom: 4px; }
 
+    /* IKEA Modular Subassemblies & Part-Code Badges */
+    .parts-group-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 16px 0 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-2);
+    }
+    .part-code-tag {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1.4px solid var(--ink);
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      color: var(--ink);
+      background: var(--surface);
+      margin-right: 5px;
+      font-variant-numeric: tabular-nums;
+    }
+    .part-code-custom {
+      background: var(--subtle);
+      border-style: dashed;
+    }
+    .buy-verified { color: var(--green); }
+    .buy-unverified { color: var(--amber); }
+    .custom-badge {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--ink-2);
+      background: var(--subtle);
+      border: 1px solid var(--border);
+      padding: 2px 7px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+
+    .mod-map {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      padding: 14px 16px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    .mod-map-node {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1.4px solid var(--border);
+      background: var(--bg);
+      font-size: 0.82rem;
+      font-weight: 600;
+    }
+    .mod-map-node.final {
+      border-color: var(--ink);
+      background: var(--ink);
+      color: #ffffff;
+    }
+    .mod-id-pill {
+      display: inline-grid;
+      place-items: center;
+      min-width: 34px;
+      height: 26px;
+      padding: 0 8px;
+      border-radius: 6px;
+      background: var(--ink);
+      color: #ffffff;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+    }
+    .mod-parts-tray {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    .mod-tray-label {
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+    .ikea-panels-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 700px) {
+      .ikea-panels-grid { grid-template-columns: 1fr; }
+    }
+    .ikea-step-panel {
+      border: 1.4px solid var(--border);
+      border-radius: 10px;
+      padding: 15px;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .ikea-panel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ikea-panel-num {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--ink);
+      color: #ffffff;
+      font-size: 0.82rem;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .ikea-panel-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0;
+    }
+    .ikea-panel-action {
+      margin: 0;
+      font-size: 0.84rem;
+      color: var(--ink-2);
+    }
+    .zoom-callout {
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: var(--surface);
+      border: 1px dashed var(--ink-2);
+      font-size: 0.78rem;
+      color: var(--ink);
+    }
+    .dont-callout {
+      padding: 8px 10px;
+      border-radius: 7px;
+      background: var(--red-bg);
+      border: 1px solid #fecaca;
+      font-size: 0.78rem;
+      color: var(--red);
+      font-weight: 600;
+    }
+    .check-callout {
+      font-size: 0.77rem;
+      color: var(--green);
+      font-weight: 600;
+    }
+    .mod-outcome-bar {
+      margin-top: 14px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: var(--green-bg);
+      border: 1px solid #bbf7d0;
+      color: var(--green);
+      font-size: 0.82rem;
+      font-weight: 700;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
     footer {
       max-width: 920px;
       margin: 0 auto;
@@ -793,7 +980,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           </div>
         </div>
         <div class="tools-strip" id="tools-strip"></div>
-        <div class="parts-visual-grid" id="parts-visual-grid"></div>
+        <div id="parts-inventory-wrap"></div>
       </section>
 
       <!-- STEP 1: FRAME ASSEMBLY (INTERACTIVE EXPLODED / ASSEMBLED 3D) -->
@@ -802,7 +989,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <div class="page-title-wrap">
             <span class="step-badge">1</span>
             <div>
-              <h2 class="page-title">Assemble the outer frame</h2>
+              <h2 class="page-title">Inspect overall design &amp; outer frame</h2>
               <p class="page-sub" id="frame-sub"></p>
             </div>
           </div>
@@ -820,6 +1007,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
         <div class="cut-grid" id="cut-grid"></div>
       </section>
+
+      <!-- IKEA MODULAR SUBASSEMBLY CHAPTERS (rendered when assembly_modules exist) -->
+      <div id="modular-build-wrap"></div>
 
       <!-- STEP 2: MOUNT MOVING PARTS, FILTERS & SEALS -->
       <section class="manual-page" id="step-2">
@@ -1007,46 +1197,66 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       heroBox.classList.add("show");
     }
 
-    // Minimalist monochrome IKEA SVG icons by part type
+    // Minimalist monochrome IKEA SVG icons by part type (word-boundary safe so "fluidics" never matches "ui")
     const partIconSvg = (text) => {
       const t = (text || "").toLowerCase();
-      if (/fan|blower|impeller/.test(t)) {
+      if (/\b(fan|blower|impeller)\b/.test(t)) {
         return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M12 3c2 2.5 2 5 0 6.8M21 12c-2.5 2-5 2-6.8 0M12 21c-2-2.5-2-5 0-6.8M3 12c2.5-2 5-2 6.8 0"/></svg>`;
       }
-      if (/filter|hepa|carbon|membrane|cartridge/.test(t)) {
+      if (/\b(pump|booster)\b/.test(t)) {
+        return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><circle cx="12" cy="12" r="8"/><path d="M10 8.5l6 3.5-6 3.5z"/><path d="M2 12h2M20 12h2"/></svg>`;
+      }
+      if (/\b(solenoid|valve|restrictor)\b/.test(t)) {
+        return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><path d="M4 9l8 4-8 4V9zM20 9l-8 4 8 4V9zM12 13V6M9 6h6"/></svg>`;
+      }
+      if (/\b(tubing|tube|fitting|spout|pipe)\b/.test(t)) {
+        return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><path d="M5 18V9a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v3"/><path d="M3 18h4M17 12h4"/></svg>`;
+      }
+      if (/\b(carafe|pitcher|glass|drip tray)\b/.test(t)) {
+        return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><path d="M6 5h10v13a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V5zM16 8h2a2.5 2.5 0 0 1 0 5h-2"/></svg>`;
+      }
+      if (/\b(filter|hepa|carbon|membrane|cartridge|calcite|remineralizer)\b/.test(t)) {
         return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v18M12 3v18M16 3v18M4 9h16M4 15h16"/></svg>`;
       }
-      if (/power|adapter|psu|battery/.test(t)) {
+      if (/\b(power|adapter|psu|battery|brick)\b/.test(t)) {
         return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><path d="M9 3v5M15 3v5M7 8h10v4a5 5 0 0 1-10 0V8zM12 17v4"/></svg>`;
       }
-      if (/controller|microcontroller|esp32|board|pcba|driver/.test(t)) {
+      if (/\b(controller|microcontroller|esp32|board|pcba|mosfet|driver)\b/.test(t)) {
         return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>`;
       }
-      if (/sensor|laser|particle|tds|temp|thermo/.test(t)) {
+      if (/\b(sensor|probe|laser|particle|tds|optical|float|temp|thermo)\b/.test(t)) {
         return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M7.5 7.5a6.5 6.5 0 0 0 0 9M16.5 7.5a6.5 6.5 0 0 1 0 9M4.5 4.5a10.5 10.5 0 0 0 0 15M19.5 4.5a10.5 10.5 0 0 1 0 15"/></svg>`;
       }
-      if (/display|oled|screen|encoder|dial|button|ui/.test(t)) {
+      if (/\b(display|oled|screen|encoder|dial|button)\b/.test(t)) {
         return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 20h8M12 17v3"/></svg>`;
       }
-      if (/frame|enclosure|chassis|sheet|housing|aluminum|steel|panel/.test(t)) {
+      if (/\b(frame|enclosure|chassis|sheet|housing|aluminum|steel|panel)\b/.test(t)) {
         return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>`;
       }
-      if (/gasket|seal|foam|o-ring|magnet/.test(t)) {
+      if (/\b(gasket|seal|foam|o-ring|magnet)\b/.test(t)) {
         return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="4"/><rect x="8" y="8" width="8" height="8" rx="2" stroke-dasharray="2 2"/></svg>`;
       }
-      if (/switch|interlock|safety|fuse/.test(t)) {
-        return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><circle cx="6" cy="14" r="2.2"/><circle cx="18" cy="14" r="2.2"/><path d="M8 13l8-5"/></svg>`;
-      }
-      if (/pump|valve|tube|tank|water/.test(t)) {
+      if (/\b(tank|reservoir|cassette|water)\b/.test(t)) {
         return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><path d="M12 3s6 6.5 6 11a6 6 0 1 1-12 0c0-4.5 6-11 6-11z"/></svg>`;
       }
       return `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/></svg>`;
     };
 
-    // PAGE 0: Tools + Parts Visual Grid
+    // PAGE 0: IKEA Inventory — cleanly split into Off-the-Shelf Buy vs. Fabricate From Files
     const bomItems = P.bom || [];
+    const VERIFIED_URLS = DATA.verified_urls || {};
+    const otsParts = bomItems.filter((b) => (b.acquisition_type || "off_the_shelf") !== "custom_fabricated");
+    const fabParts = bomItems.filter((b) => (b.acquisition_type || "off_the_shelf") === "custom_fabricated");
+
+    let pIdx = 1, cIdx = 1;
+    const assignedCode = new Map();
+    otsParts.forEach((b) => { assignedCode.set(b.item, b.part_code || ("P" + String(pIdx++).padStart(2, "0"))); });
+    fabParts.forEach((b) => { assignedCode.set(b.item, b.part_code || ("C" + String(cIdx++).padStart(2, "0"))); });
+
     document.getElementById("parts-sub").textContent =
-      `${bomItems.length} parts · Estimated single-prototype total: ${usd(bom.prototype_1_unit_usd)}`;
+      `${otsParts.length} off-the-shelf part(s)` +
+      (fabParts.length ? ` · ${fabParts.length} custom fabricated item(s)` : "") +
+      ` · Single-prototype total: ${usd(bom.prototype_1_unit_usd)}`;
 
     const tools = [
       { name: "Screwdriver", svg: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.8"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.7-3.7a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9l-3.7 3.7z"/></svg>` },
@@ -1058,19 +1268,111 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       `<span class="tools-label">Tools needed</span>` +
       tools.map((t) => `<span class="tool-chip">${t.svg}${esc(t.name)}</span>`).join("");
 
-    document.getElementById("parts-visual-grid").innerHTML = bomItems.map((b) => `
-      <div class="part-tile">
-        <div class="part-icon-box">${partIconSvg(b.item + " " + b.subsystem)}</div>
-        <div style="min-width:0;">
-          <div class="part-top">
-            <span class="part-qty">${b.proto_qty}×</span>
-            <a class="buy-link" href="${esc(BUY[b.item] || "#")}" target="_blank" rel="noopener noreferrer">${usd(b.proto_qty * b.proto_unit_usd)} · Buy ↗</a>
+    const renderPartTile = (b, isCustom) => {
+      const code = assignedCode.get(b.item) || "";
+      const isDirect = Boolean(VERIFIED_URLS[b.item]);
+      const actionHtml = isCustom
+        ? `<span class="custom-badge">${usd(b.proto_qty * b.proto_unit_usd)} · Make from file</span>`
+        : `<a class="buy-link ${isDirect ? "buy-verified" : "buy-unverified"}" href="${esc(BUY[b.item] || "#")}" target="_blank" rel="noopener noreferrer">${usd(b.proto_qty * b.proto_unit_usd)} · ${isDirect ? "Verified page ↗" : "Search ↗"}</a>`;
+      return `
+        <div class="part-tile">
+          <div class="part-icon-box">${partIconSvg(b.item + " " + b.subsystem)}</div>
+          <div style="min-width:0;">
+            <div class="part-top">
+              <span><span class="part-code-tag ${isCustom ? "part-code-custom" : ""}">${esc(code)}</span><span class="part-qty">${b.proto_qty}×</span></span>
+              ${actionHtml}
+            </div>
+            <div class="part-name">${esc(b.item)}</div>
+            <div class="part-spec" title="${esc(b.specification)}">${b.part_number ? `<strong>${esc(b.part_number)}</strong> · ` : ""}${esc(b.specification)}</div>
           </div>
-          <div class="part-name">${esc(b.item)}</div>
-          <div class="part-spec" title="${esc(b.specification)}">${b.part_number ? `<strong>${esc(b.part_number)}</strong> · ` : ""}${esc(b.specification)}</div>
         </div>
-      </div>
-    `).join("");
+      `;
+    };
+
+    let invHtml = "";
+    if (otsParts.length) {
+      const directCount = otsParts.filter((b) => Boolean(VERIFIED_URLS[b.item])).length;
+      invHtml += `
+        <div class="parts-group-head">
+          <span>Buy off-the-shelf (${otsParts.length})</span>
+          <span style="font-weight:600;color:${directCount === otsParts.length ? "var(--green)" : "var(--amber)"};">${directCount}/${otsParts.length} direct product pages verified</span>
+        </div>
+        <div class="parts-visual-grid">${otsParts.map((b) => renderPartTile(b, false)).join("")}</div>
+      `;
+    }
+    if (fabParts.length) {
+      invHtml += `
+        <div class="parts-group-head">
+          <span>Fabricate from project files (${fabParts.length})</span>
+          <span style="font-weight:500;color:var(--muted);">Made via cad_starter.py / board layout</span>
+        </div>
+        <div class="parts-visual-grid">${fabParts.map((b) => renderPartTile(b, true)).join("")}</div>
+      `;
+    }
+    document.getElementById("parts-inventory-wrap").innerHTML = invHtml;
+
+    // IKEA Modular Subassemblies (M1, M2, M3 -> FINAL Integration)
+    const mods = P.assembly_modules || [];
+    if (mods.length) {
+      const mapHtml = `
+        <div class="mod-map">
+          <span class="mod-tray-label">Build sequence</span>
+          ${mods.map((m, idx) => `
+            ${idx > 0 ? `<span style="color:var(--muted);font-weight:700;">${m.is_final_integration ? "→" : "+"}</span>` : ""}
+            <a class="mod-map-node ${m.is_final_integration ? "final" : ""}" href="#mod-${esc(m.module_id)}">
+              <strong>${esc(m.module_id)}</strong> ${esc(m.title)}
+            </a>
+          `).join("")}
+        </div>
+      `;
+
+      const modsHtml = mods.map((m) => {
+        const trayChips = [
+          ...(m.input_modules || []).map((im) => `<span class="mod-id-pill" style="height:22px;font-size:0.72rem;">${esc(im)}</span>`),
+          ...(m.parts_used || []).map((pc) => `<span class="part-code-tag">${esc(pc)}</span>`),
+        ].join("");
+        const stepsHtml = (m.steps || []).map((st) => `
+          <div class="ikea-step-panel">
+            <div class="ikea-panel-head">
+              <div style="display:flex;align-items:center;gap:9px;">
+                <span class="ikea-panel-num">${st.step_number}</span>
+                <h3 class="ikea-panel-title">${esc(st.title)}</h3>
+              </div>
+              <div>${(st.parts_used || []).map((pc) => `<span class="part-code-tag">${esc(pc)}</span>`).join("")}</div>
+            </div>
+            <p class="ikea-panel-action">${esc(st.action)}</p>
+            ${st.zoom_detail ? `<div class="zoom-callout"><strong>Close-up detail:</strong> ${esc(st.zoom_detail)}</div>` : ""}
+            ${st.dont_do ? `<div class="dont-callout">✕ Do not: ${esc(st.dont_do)}</div>` : ""}
+            ${st.check_before_next ? `<div class="check-callout">✓ Check: ${esc(st.check_before_next)}</div>` : ""}
+          </div>
+        `).join("");
+
+        return `
+          <section class="manual-page" id="mod-${esc(m.module_id)}">
+            <div class="page-head">
+              <div class="page-title-wrap">
+                <span class="mod-id-pill">${esc(m.module_id)}</span>
+                <div>
+                  <h2 class="page-title">${esc(m.title)}</h2>
+                  <p class="page-sub">${m.is_final_integration ? "Final integration — join completed subassemblies together" : "Build this subassembly standalone on your workbench"} · ~${m.estimated_minutes || 15} min</p>
+                </div>
+              </div>
+            </div>
+            ${trayChips ? `<div class="mod-parts-tray"><span class="mod-tray-label">${m.is_final_integration ? "Modules & parts for final assembly" : "Grab these pieces"}</span>${trayChips}</div>` : ""}
+            <div class="ikea-panels-grid">${stepsHtml}</div>
+            <div class="mod-outcome-bar">
+              <span>✓ Completed subassembly: ${esc(m.outcome_label)}</span>
+              <span>Set aside as unit [${esc(m.module_id)}]</span>
+            </div>
+          </section>
+        `;
+      }).join("");
+
+      document.getElementById("modular-build-wrap").innerHTML = mapHtml + modsHtml;
+      // Hide generic Step 2 card when detailed subassembly modules are present
+      const step2El = document.getElementById("step-2");
+      if (step2El) step2El.style.display = "none";
+    }
 
     // Detect geometry archetype from category & parts list
     const allBomText = bomItems.map((b) => b.item + " " + b.specification + " " + b.subsystem).join(" ");
@@ -1940,11 +2242,17 @@ def render_dashboard_html(
         render_firmware_starter_cpp,
     )
 
+    from .physics import is_direct_product_url
+
     payload = {
         "project": project.to_dict(),
         "gates": gates,
         "analysis": analysis,
         "visual_assets": discover_visual_assets(workspace, url_prefix=asset_url_prefix),
+        "verified_urls": {
+            b.item: is_direct_product_url(b.order_url)
+            for b in project.bom
+        },
         "buy_links": {
             b.item: (
                 b.order_url.strip()

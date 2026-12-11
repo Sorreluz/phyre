@@ -167,19 +167,33 @@ def audit_engine_gaps(project: PhysicalProject, workspace: Path | None = None) -
             }
         )
 
-    # 5. Part-number & direct-link sourcing readiness
+    # 5. Strict off-the-shelf part-number & direct product URL verification (rejects search URLs)
     readiness = sanity.get("sourcing_readiness", {})
-    total_parts = int(readiness.get("total_parts", 0))
-    verified_pns = int(readiness.get("verified_part_numbers", 0))
-    if total_parts > 0 and verified_pns < total_parts:
+    ots_total = int(readiness.get("off_the_shelf_parts", 0))
+    direct_urls = int(readiness.get("direct_order_links", 0))
+    unverified_urls = readiness.get("unverified_url_items", [])
+    if ots_total > 0 and direct_urls < ots_total:
         gaps.append(
             {
-                "id": "parts_missing_verified_part_numbers",
+                "id": "parts_unverified_or_search_urls",
                 "area": "workspace/project.json",
-                "severity": "LOW",
-                "summary": f"{total_parts - verified_pns} of {total_parts} prototype parts lack an explicit manufacturer part number.",
-                "evidence": f"Sourcing readiness: {readiness.get('ready_pct', 0.0)}%",
-                "proposed_fix": "Populate part_number and direct distributor order_url on each BOMItem before ordering.",
+                "severity": "MEDIUM",
+                "summary": f"{len(unverified_urls)} of {ots_total} off-the-shelf parts lack a verified direct product page URL (search URLs and bare homepages do not count).",
+                "evidence": ", ".join(unverified_urls[:6]),
+                "proposed_fix": "Verify exact in-stock distributor product page URLs and real prices for every off-the-shelf part, or mark custom parts as acquisition_type='custom_fabricated'.",
+            }
+        )
+
+    # 6. Modular IKEA subassembly instructions completeness
+    if not project.assembly_modules:
+        gaps.append(
+            {
+                "id": "missing_modular_assembly_guide",
+                "area": "workspace/project.json",
+                "severity": "MEDIUM",
+                "summary": "Project has no modular IKEA subassembly modules recorded (assembly_modules is empty).",
+                "evidence": "Only high-level generic steps are available.",
+                "proposed_fix": "Record standalone subassembly modules (M1, M2, M3) and a FINAL integration module via phyre_record_assembly_module referencing exact part codes, zoom details, and red-X warnings.",
             }
         )
 

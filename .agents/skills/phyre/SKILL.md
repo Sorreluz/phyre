@@ -53,19 +53,20 @@ Every Stage 3 proposal MUST pass `phyre_red_team_audit` before entering the spec
 3. Set exact outer enclosure dimensions and controller operating states via `phyre_set_enclosure_and_firmware`.
 4. Run `phyre_analyze_project` and confirm `physical_sanity.passed` is true (zero enclosure fit errors, zero parallel fan-array overflows, realistic loaded performance, and adequate power supply wattage). Fix any geometry or physics contradictions before proceeding.
 
-### Stage 7: Autonomous Prototype Execution & Human Build Manual
-Drive every software, file-generation, and sourcing step automatically without asking the human to copy prompts or press workflow buttons:
+### Stage 7: Autonomous Prototype Execution & IKEA-Style Modular Build Manual
+Drive every software, sourcing, and documentation step automatically without asking the human to copy prompts or press workflow buttons:
 1. Record bench tests closing Stage 1 physical unknowns via `phyre_record_validation_test`.
-2. Run `phyre_check_compliance` (`strict=true`) to verify zero forbidden binary files, 100% cited `VERIFIED` claims, zero geometry errors, and passing patent/constraint gates.
-3. Run `phyre_compile_dossier` to emit `DOSSIER.md`, `bom_should_cost.csv`, `cad_starter.py`, `wiring_guide.csv`, `firmware_starter.cpp`, and the visual human Build Manual (`dashboard.html`).
-4. **Drive build preparation automatically step by step:**
-   - **Parts sourcing:** Populate an exact manufacturer `part_number` and direct distributor `order_url` on every component in `phyre_record_bom_item` (avoid generic search fallbacks), check stock, swap drop-in equivalents if unavailable, and stage supplier shopping carts using your available browser or ordering tools—pause ONLY for the human to approve payment checkout.
-   - **Enclosure fabrication:** Expand `cad_starter.py` with fastener holes, component cutouts, and gasket flanges, export fabrication cut files if a 3D engine is installed, and stage a fabrication quote for human checkout approval.
-   - **Electronics & controller program:** Verify the pin-mapped `wiring_guide.csv` and `firmware_starter.cpp` generated from the project's parts and operating states; upload directly once the human connects the board by cable.
-   - **Industrial design visuals:** When image-generation or rendering tools are available, generate a clean studio concept render (`renders/concept_render.png` or `.jpg`) and an exploded assembly illustration (`renders/exploded_render.png` or `.jpg`) matching the exact verified enclosure dimensions and components; the Build Manual displays them automatically alongside the shaded interactive 3D viewer.
-   - **Visual human guide:** Launch `phyre ui <workspace>` so the human has the clean, visual IKEA-style Build Manual (studio concept render, shaded interactive 3D and exploded assembly views, mechanical placement drawings, wiring diagram, power-on sequence, and desk checklist).
-   - **End-of-run self-improvement loop (Mandatory Final Step):** Run `phyre_run_retrospective` at the end of every product synthesis. This audits PhyRE's own generated CAD, wiring, firmware, physics rules, and sourcing readiness, persists anonymized cross-project learnings locally (`~/.phyre/learnings.json`), and emits `ENGINE_IMPROVEMENTS.md`. If engine blind spots are discovered and the user has the PhyRE engine repository available, patch the engine cleanly using synthetic brand-free tests (`unittest` + `phyre check . --strict`) so PhyRE gets smarter with every product run.
-   - **Revision 2 iteration:** Once the human reports measured bench results, record the verified measurements in `project.json`, re-run `phyre_analyze_project`, and recompile updated build files.
+2. **Verify atomic parts & live product pages (zero bundled or fake search links):**
+   - Put **one real physical item per row** in `phyre_record_bom_item`, assigning a unique IKEA part code (`P01`, `P02`… for `off_the_shelf` parts; `C01`, `C02`… for `custom_fabricated` items made from CAD/PCB files).
+   - For every `off_the_shelf` item, verify a **real live distributor product page URL** (never `/search`, `/s?k=`, `/result?keywords=`, or bare homepages) and its **real current single-unit price** and voltage/compatibility before finalizing.
+3. **Author IKEA-style modular subassembly instructions (`phyre_record_assembly_module`):**
+   - Split the build into standalone subassemblies (`M1`, `M2`, `M3`, …) that the human builds one module at a time on their desk, followed by a `FINAL` integration module (`is_final_integration=true`) showing how the completed modules (`[M1] + [M2] + [M3]`) join together.
+   - Each step inside a module must contain **only 1–2 concrete actions**, list the exact part codes grabbed for that step (`["P01 x1", "P06 x4"]`), include a `zoom_detail` describing tight mechanical/wiring alignment, and include a `dont_do` warning (IKEA red-X mistake prevention) before the mistake can happen.
+4. Run `phyre_check_compliance` (`strict=true`) to verify zero forbidden binary files, 100% cited `VERIFIED` claims, zero geometry errors, and passing patent/constraint gates.
+5. Run `phyre_compile_dossier` to emit `DOSSIER.md`, `bom_should_cost.csv`, `cad_starter.py`, `wiring_guide.csv`, `firmware_starter.cpp`, `ENGINE_IMPROVEMENTS.md`, and the visual human Build Manual (`dashboard.html`).
+6. **Industrial design visuals & live manual:** Generate a studio concept render (`renders/concept_render.png` or `.jpg`) and an exploded assembly illustration (`renders/exploded_render.png` or `.jpg`) matching the verified dimensions and components, then launch `phyre ui <workspace>`.
+7. **End-of-run self-improvement loop (Mandatory Final Step):** Run `phyre_run_retrospective` at the end of every product synthesis. This audits PhyRE's own generated CAD, wiring, firmware, physics rules, direct product-link verification, and modular manual coverage, persists anonymized cross-project learnings locally (`~/.phyre/learnings.json`), and emits `ENGINE_IMPROVEMENTS.md`. If engine blind spots are discovered and the PhyRE engine repository is available, patch the engine cleanly using synthetic brand-free tests (`unittest` + `phyre check . --strict`).
+8. **Revision 2 iteration:** Once the human reports measured bench results, record the verified measurements in `project.json`, re-run `phyre_analyze_project`, and recompile updated build files.
 
 ## Output Discipline
 - Keep language concise, neutral, and plain (avoid unnecessary acronyms in human-facing summaries).
