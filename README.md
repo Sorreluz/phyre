@@ -96,7 +96,7 @@ pip install -e ".[cad]"
 4. **Constraint Audit *(Gate)*:** Before retaining any first-principles proposal, classify why funded incumbents did not build it (`BUSINESS_MODEL`, `PHYSICS_TRAP`, `BOM_ECONOMICS`, `CERT_LIABILITY`) and issue a verdict (`KEEP`, `KEEP_HARDENED`, `DEFER_V2`, `REJECT`).
 5. **Clean-Room Synthesis:** Resolve subsystem trade-offs and define hydraulic/mechanical, electrical, and control schematics.
 6. **BOM & CAD Export:** Compile volume BOM models (prototype, 1k, 10k units), distribution margin checks (3.2× DTC, 4.5× wholesale), parametric `CadQuery` scripts, and a static HTML technical brief.
-7. **Physical Validation:** Specify bench tests, acceptance criteria, and cost estimates to empirically verify unmeasured physical parameters.
+7. **Physical Validation *(Gate)*:** Specify bench tests, acceptance criteria, and cost estimates to empirically verify unmeasured physical parameters.
 
 ## MCP tools (`phyre mcp`)
 
