@@ -266,7 +266,7 @@ def audit_engine_gaps(project: PhysicalProject, workspace: Path | None = None) -
         from .web_ui import discover_visual_assets
 
         assets = discover_visual_assets(workspace)
-        if not assets.get("concept_render"):
+        if not assets.get("concept_render") and getattr(project, "hardware_revision", "rev1_bench_rig") != "rev1_bench_rig":
             gaps.append(
                 {
                     "id": "missing_studio_concept_render",

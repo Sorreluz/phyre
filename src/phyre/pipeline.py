@@ -7,7 +7,15 @@ import re
 from pathlib import Path
 from typing import Any
 
-from .models import BuildGoal, Confidence, PhysicalProject, RedTeamVerdict, normalize_build_goal
+from .models import (
+    BuildGoal,
+    Confidence,
+    HardwareRevision,
+    PhysicalProject,
+    RedTeamVerdict,
+    normalize_build_goal,
+    normalize_hardware_revision,
+)
 
 PROJECT_FILENAME = "project.json"
 
@@ -32,12 +40,14 @@ def init_workspace(
     target_retail_usd: float = 0.0,
     build_goal: str = BuildGoal.SMALL_BATCH.value,
     design_language: str = "",
+    hardware_revision: str = HardwareRevision.REV1_BENCH_RIG.value,
 ) -> tuple[Path, PhysicalProject]:
     """Create a new 7-stage Physical RE project workspace."""
     workspace = Path(directory)
     workspace.mkdir(parents=True, exist_ok=True)
 
     normalized_goal = normalize_build_goal(build_goal)
+    normalized_rev = normalize_hardware_revision(hardware_revision)
     project_name = slugify(target_product_name or category)
     project = PhysicalProject(
         project_name=project_name,
@@ -46,6 +56,7 @@ def init_workspace(
         target_product_name=target_product_name or f"Open-{slugify(category).upper()}",
         target_retail_usd=target_retail_usd,
         build_goal=normalized_goal,
+        hardware_revision=normalized_rev,
         design_language=design_language.strip(),
     )
 

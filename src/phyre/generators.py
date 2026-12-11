@@ -309,6 +309,13 @@ def _detect_cad_features(project: PhysicalProject) -> dict[str, object]:
         and not is_rotary_dry
         and any(k in low for k in ("osmosis", "water", "carafe", "pump", "espresso", "fluid", "reservoir"))
     )
+    if project.geometry_primitives:
+        return {
+            "archetype": "primitive_assembly",
+            "fan_count": fan_count,
+            "fan_dia": fan_dia,
+            "has_side_filters": has_side_filters,
+        }
     if fan_count >= 2:
         archetype = "air_fan_enclosure"
     elif is_rotary_dry:
@@ -335,7 +342,30 @@ def render_cad_starter_script(project: PhysicalProject) -> str:
     fan_dia = float(feat["fan_dia"])  # type: ignore[arg-type]
     has_side_filters = bool(feat["has_side_filters"])
 
-    if archetype == "air_fan_enclosure":
+    if archetype == "primitive_assembly":
+        prim_lines = ["    # Archetype: primitive_assembly (universal product-agnostic 3D solid primitives)"]
+        prim_lines.append("    parts = []")
+        for idx, p in enumerate(project.geometry_primitives):
+            if (p.shape or "box").lower() == "cylinder":
+                plane = {"y": "XZ", "z": "XY", "x": "YZ"}.get((p.axis or "y").lower(), "XZ")
+                prim_lines.append(
+                    f"    p_{idx} = cq.Workplane({plane!r}).circle({max(1.0, p.sx_mm / 2.0):.2f}).extrude({max(1.0, p.sy_mm):.2f}, both=True)"
+                )
+            else:
+                prim_lines.append(
+                    f"    p_{idx} = cq.Workplane('XY').box({max(1.0, p.sx_mm):.2f}, {max(1.0, p.sz_mm):.2f}, {max(1.0, p.sy_mm):.2f})"
+                )
+            if abs(p.tilt_x_deg) > 1e-3:
+                prim_lines.append(f"    p_{idx} = p_{idx}.rotate((0, 0, 0), (1, 0, 0), {p.tilt_x_deg:.2f})")
+            prim_lines.append(
+                f"    p_{idx} = p_{idx}.translate(({p.x_mm:.2f}, {p.z_mm:.2f}, {p.y_mm + enc.height_mm / 2.0:.2f}))  # {p.label}"
+            )
+            prim_lines.append(f"    parts.append(p_{idx})")
+        prim_lines.append("    shell = parts[0]")
+        prim_lines.append("    for part in parts[1:]:")
+        prim_lines.append("        shell = shell.union(part)")
+        feature_code = "\n".join(prim_lines)
+    elif archetype == "air_fan_enclosure":
         rows = 1
         for r in range(1, int(fan_count**0.5) + 1):
             if fan_count % r == 0:

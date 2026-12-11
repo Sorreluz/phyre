@@ -39,9 +39,11 @@ def _cmd_init(args: argparse.Namespace) -> int:
         target_retail_usd=args.target_retail,
         build_goal=args.goal,
         design_language=args.design or "",
+        hardware_revision=args.rev,
     )
     print(f"Initialized PhyRE 7-stage workspace: {pf}")
     print(f"  Category:       {project.category}")
+    print(f"  Revision stage: {project.hardware_revision}")
     print(f"  Build goal:     {project.build_goal}")
     print(f"  Anchor product: {project.anchor_product or '(category-wide)'}")
     print(f"  Target spec:    {project.target_product_name}")
@@ -359,6 +361,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="small_batch",
         choices=["personal", "small_batch", "mass_production"],
         help="Target manufacturing objective (personal, small_batch, or mass_production)",
+    )
+    p_init.add_argument(
+        "--rev",
+        default="rev1_bench_rig",
+        choices=["rev1_bench_rig", "rev2_integrated", "rev3_production"],
+        help="Hardware evolution stage (default: rev1_bench_rig)",
     )
     p_init.add_argument("--design", default="", help="Optional industrial design & material direction")
     p_init.set_defaults(func=_cmd_init)

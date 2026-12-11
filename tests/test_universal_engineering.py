@@ -206,6 +206,58 @@ class TestUniversalEngineeringKernel(unittest.TestCase):
         self.assertIn("parseStlBuffer", html_out)
         self.assertIn("/api/mesh/", html_out)
 
+    def test_revision1_bench_rig_and_universal_data_driven_primitives(self) -> None:
+        import struct
+        from phyre.generators import render_cad_starter_script
+        from phyre.geometry import build_parametric_stl_bytes
+        from phyre.retrospective import audit_engine_gaps
+        from phyre.web_ui import render_dashboard_html
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "rev1_ws"
+            proj = make_synthetic_complete_project()
+            proj.hardware_revision = "rev1_bench_rig"
+            proj.bom = [
+                BOMItem("Mechanical", "Custom CNC Unibody Shell", "Machined aluminum enclosure", 1, 140.0, 35.0, part_code="C01", acquisition_type="custom_fabricated"),
+            ]
+            save_project(proj, ws)
+
+            # 1. Rev 1 warns against premature expensive custom enclosures and skips beauty-render requirement
+            eng_warn = run_universal_engineering_checks(proj)
+            self.assertIn("rev1_premature_custom_enclosure", {i["check"] for i in eng_warn["issues"]})
+            audit = audit_engine_gaps(proj, workspace=ws)
+            self.assertNotIn("missing_studio_concept_render", {g["id"] for g in audit["gaps"]})
+
+            # 2. Universal product-agnostic primitives via MCP drive STL, CAD, and Studio 3D from one single list
+            prim_res = dispatch_tool(
+                "phyre_set_geometry_primitives",
+                {
+                    "project_path": str(ws),
+                    "primitives": [
+                        {"label": "Open Baseplate", "shape": "box", "x_mm": 0, "y_mm": -120, "z_mm": 0, "sx_mm": 320, "sy_mm": 10, "sz_mm": 220, "color_hex": "#d4d4d8", "module_id": "M1"},
+                        {"label": "Drive Motor", "shape": "cylinder", "x_mm": -80, "y_mm": -60, "z_mm": 0, "sx_mm": 64, "sy_mm": 110, "axis": "z", "tilt_x_deg": 15, "color_hex": "#27272a", "module_id": "M1"},
+                        {"label": "Filter Cylinder", "shape": "cylinder", "x_mm": 80, "y_mm": 0, "z_mm": -20, "sx_mm": 54, "sy_mm": 240, "axis": "y", "color_hex": "#f4f4f5", "module_id": "M2"},
+                    ],
+                },
+            )
+            self.assertEqual(prim_res["primitives_count"], 3)
+            reloaded = load_project(ws)
+            self.assertEqual(len(reloaded.geometry_primitives), 3)
+
+            stl = build_parametric_stl_bytes(reloaded)
+            tri_count = struct.unpack("<I", stl[80:84])[0]
+            self.assertGreater(tri_count, 100)
+            self.assertEqual(len(stl), 84 + tri_count * 50)
+
+            cad_src = render_cad_starter_script(reloaded)
+            self.assertIn("primitive_assembly", cad_src)
+            self.assertIn("Open Baseplate", cad_src)
+            self.assertIn("Drive Motor", cad_src)
+
+            html_out = render_dashboard_html(reloaded, workspace=ws, asset_url_prefix="/assets/rev1/")
+            self.assertIn("Rev 1 · Open Bench Rig", html_out)
+            self.assertIn("Open Baseplate", html_out)
+
 
 if __name__ == "__main__":
     unittest.main()

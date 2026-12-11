@@ -48,6 +48,50 @@ def normalize_build_goal(value: str | None) -> str:
     return cleaned
 
 
+class HardwareRevision(str, Enum):
+    REV1_BENCH_RIG = "rev1_bench_rig"     # Raptor 1: open functional rig, off-the-shelf parts, prove physics fast
+    REV2_INTEGRATED = "rev2_integrated"   # Raptor 2: simplified layout after Rev 1 measurements, clean enclosure
+    REV3_PRODUCTION = "rev3_production"   # Raptor 3: part-deleted integrated production form & factory tooling
+
+
+HARDWARE_REVISION_PROFILES: dict[str, dict[str, str]] = {
+    HardwareRevision.REV1_BENCH_RIG.value: {
+        "short_label": "Rev 1 · Open Bench Rig",
+        "objective": "Prove the core physics work as fast and cheaply as possible using off-the-shelf parts mounted openly on a flat baseplate or aluminum rail.",
+        "enclosure_rule": "Zero cosmetic shells, zero custom molds; keep every joint, wire, and sensor exposed for measurement and debugging.",
+    },
+    HardwareRevision.REV2_INTEGRATED.value: {
+        "short_label": "Rev 2 · Integrated Build",
+        "objective": "Delete unnecessary brackets/adapters based on Rev 1 bench measurements and wrap a clean serviceable enclosure around the proven layout.",
+        "enclosure_rule": "Low-tooling folded aluminum, machined accents, and a consolidated carrier circuit board.",
+    },
+    HardwareRevision.REV3_PRODUCTION.value: {
+        "short_label": "Rev 3 · Production Form",
+        "objective": "Internalize routing, minimize part count, and move to production tooling and full certifications.",
+        "enclosure_rule": "Integrated sculpted housing emerging from part deletion and manufacturability constraints.",
+    },
+}
+
+
+def normalize_hardware_revision(value: str | None) -> str:
+    """Validate and normalize a hardware revision stage, defaulting to rev1_bench_rig."""
+    cleaned = (value or HardwareRevision.REV1_BENCH_RIG.value).strip().lower().replace("-", "_").replace(" ", "_")
+    aliases = {
+        "rev1": HardwareRevision.REV1_BENCH_RIG.value,
+        "r1": HardwareRevision.REV1_BENCH_RIG.value,
+        "bench": HardwareRevision.REV1_BENCH_RIG.value,
+        "rev2": HardwareRevision.REV2_INTEGRATED.value,
+        "r2": HardwareRevision.REV2_INTEGRATED.value,
+        "rev3": HardwareRevision.REV3_PRODUCTION.value,
+        "r3": HardwareRevision.REV3_PRODUCTION.value,
+    }
+    cleaned = aliases.get(cleaned, cleaned)
+    valid = {r.value for r in HardwareRevision}
+    if cleaned not in valid:
+        raise ValueError(f"Unsupported hardware_revision '{value}'. Expected one of: {', '.join(sorted(valid))}")
+    return cleaned
+
+
 class Confidence(str, Enum):
     VERIFIED = "VERIFIED"
     INFERRED = "INFERRED"
@@ -278,6 +322,25 @@ class FMEAItem:
 
 
 @dataclass
+class SolidPrimitive:
+    """Universal product-agnostic 3D solid primitive driving Studio 3D, Exploded 3D, STL mesh, and CAD script."""
+
+    label: str
+    shape: str = "box"                      # box | cylinder
+    x_mm: float = 0.0
+    y_mm: float = 0.0
+    z_mm: float = 0.0
+    sx_mm: float = 40.0                     # Width (box) or outer diameter (cylinder)
+    sy_mm: float = 40.0                     # Height (box) or length (cylinder)
+    sz_mm: float = 40.0                     # Depth (box; unused for cylinder)
+    axis: str = "y"                         # Cylinder axis: x | y | z
+    tilt_x_deg: float = 0.0                 # Local X pitch tilt in degrees
+    color_hex: str = "#52525b"              # Display material hex color
+    alpha: float = 1.0                      # Opacity (e.g., 0.5 for glass vessel)
+    module_id: str = "M1"                   # Assembly module tag for automatic Exploded 3D grouping
+
+
+@dataclass
 class EnclosureDimensions:
     width_mm: float = 200.0
     depth_mm: float = 350.0
@@ -294,6 +357,7 @@ class PhysicalProject:
     target_product_name: str = ""
     target_retail_usd: float = 0.0
     build_goal: str = BuildGoal.SMALL_BATCH.value
+    hardware_revision: str = HardwareRevision.REV1_BENCH_RIG.value
     design_language: str = ""
     created_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
@@ -324,10 +388,11 @@ class PhysicalProject:
     # Stage 7: Physical Validation Plan & Modular IKEA Assembly Guide
     validation_tests: list[ValidationTest] = field(default_factory=list)
     assembly_modules: list[AssemblyModule] = field(default_factory=list)
-    # Universal Engineering, Math & Physics Models (ICD graph, tolerance stack-ups, FMEA risk matrix)
+    # Universal Engineering, Math & Physics Models (ICD graph, tolerance stack-ups, FMEA risk matrix, 3D primitives)
     interface_contracts: list[InterfaceContract] = field(default_factory=list)
     tolerance_chains: list[ToleranceChain] = field(default_factory=list)
     fmea_items: list[FMEAItem] = field(default_factory=list)
+    geometry_primitives: list[SolidPrimitive] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -366,6 +431,7 @@ class PhysicalProject:
             target_product_name=data.get("target_product_name", ""),
             target_retail_usd=float(data.get("target_retail_usd", 0.0)),
             build_goal=normalize_build_goal(data.get("build_goal")),
+            hardware_revision=normalize_hardware_revision(data.get("hardware_revision")),
             design_language=data.get("design_language", ""),
             created_at=data.get(
                 "created_at", datetime.now(timezone.utc).isoformat()
@@ -410,5 +476,8 @@ class PhysicalProject:
             ],
             fmea_items=[
                 FMEAItem(**fi) for fi in data.get("fmea_items", [])
+            ],
+            geometry_primitives=[
+                SolidPrimitive(**gp) for gp in data.get("geometry_primitives", [])
             ],
         )

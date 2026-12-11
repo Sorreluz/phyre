@@ -94,18 +94,27 @@ def _add_cylinder(
         if axis == "z":
             pa = (ca, sa, -hl)
             pb = (ca, sa, hl)
+        elif axis == "x":
+            pa = (-hl, ca, sa)
+            pb = (hl, ca, sa)
         else:
             pa = (ca, -hl, sa)
             pb = (ca, hl, sa)
         ring_a.append(_add(_rot_x(pa, tilt_x), (cx, cy, cz)))
         ring_b.append(_add(_rot_x(pb, tilt_x), (cx, cy, cz)))
 
-    center_a = _add(_rot_x((0.0, 0.0, -hl) if axis == "z" else (0.0, -hl, 0.0), tilt_x), (cx, cy, cz))
-    center_b = _add(_rot_x((0.0, 0.0, hl) if axis == "z" else (0.0, hl, 0.0), tilt_x), (cx, cy, cz))
+    center_a = _add(
+        _rot_x((0.0, 0.0, -hl) if axis == "z" else ((-hl, 0.0, 0.0) if axis == "x" else (0.0, -hl, 0.0)), tilt_x),
+        (cx, cy, cz),
+    )
+    center_b = _add(
+        _rot_x((0.0, 0.0, hl) if axis == "z" else ((hl, 0.0, 0.0) if axis == "x" else (0.0, hl, 0.0)), tilt_x),
+        (cx, cy, cz),
+    )
 
     for i in range(segments):
         j = (i + 1) % segments
-        if axis == "z":
+        if axis in ("z", "x"):
             tris.append((ring_a[i], ring_a[j], ring_b[j]))
             tris.append((ring_a[i], ring_b[j], ring_b[i]))
             tris.append((center_a, ring_a[j], ring_a[i]))
@@ -141,13 +150,43 @@ def encode_binary_stl(tris: Iterable[Tri], header_label: str = "PhyRE Parametric
 def build_parametric_triangles(project: PhysicalProject) -> list[Tri]:
     """Generate parametric 3D triangles matching the project's verified dimensions and archetype.
 
+    If project.geometry_primitives is populated, builds the exact product-agnostic solid assembly
+    directly from those primitives (single source of truth for any physical product).
     Coordinate frame (mm): +X right, +Y up, +Z front (matches web_ui.py 3D viewer directly).
     """
+    tris: list[Tri] = []
+
+    if project.geometry_primitives:
+        for p in project.geometry_primitives:
+            tilt = math.radians(float(p.tilt_x_deg))
+            if (p.shape or "box").lower() == "cylinder":
+                _add_cylinder(
+                    tris,
+                    float(p.x_mm),
+                    float(p.y_mm),
+                    float(p.z_mm),
+                    radius=max(1.0, float(p.sx_mm) / 2.0),
+                    length=max(1.0, float(p.sy_mm)),
+                    axis=(p.axis or "y").lower(),
+                    tilt_x=tilt,
+                )
+            else:
+                _add_box(
+                    tris,
+                    float(p.x_mm),
+                    float(p.y_mm),
+                    float(p.z_mm),
+                    max(1.0, float(p.sx_mm)),
+                    max(1.0, float(p.sy_mm)),
+                    max(1.0, float(p.sz_mm)),
+                    tilt_x=tilt,
+                )
+        return tris
+
     enc = project.enclosure
     w, d, h = float(enc.width_mm), float(enc.depth_mm), float(enc.height_mm)
     feat = _detect_cad_features(project)
     archetype = str(feat["archetype"])
-    tris: list[Tri] = []
 
     if archetype == "rotary_grinder_enclosure":
         tilt = math.radians(15.0)

@@ -31,6 +31,7 @@ from .models import (
     ProductTeardown,
     RawMaterialItem,
     RedTeamAudit,
+    SolidPrimitive,
     SubsystemComparison,
     ToleranceChain,
     TradeoffDecision,
@@ -61,6 +62,12 @@ TOOLS: list[dict[str, Any]] = [
                     "enum": ["personal", "small_batch", "mass_production"],
                     "default": "small_batch",
                     "description": "Manufacturing objective: personal (1 desk build, zero molds), small_batch (100-1,000 units), or mass_production (10,000+ units)",
+                },
+                "hardware_revision": {
+                    "type": "string",
+                    "enum": ["rev1_bench_rig", "rev2_integrated", "rev3_production"],
+                    "default": "rev1_bench_rig",
+                    "description": "Iterative evolution stage: rev1_bench_rig (default open functional rig), rev2_integrated, or rev3_production",
                 },
                 "design_language": {"type": "string", "description": "Optional industrial design & material finish direction"},
             },
@@ -530,6 +537,39 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["project_path"],
         },
     },
+    {
+        "name": "phyre_set_geometry_primitives",
+        "description": "Define universal product-agnostic 3D solid primitives (boxes and cylinders with coordinates, tilt, color, and module_id) driving Studio 3D, Exploded 3D, triangulated STL mesh, and cad_starter.py from one single source of truth.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "primitives": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "label": {"type": "string"},
+                            "shape": {"type": "string", "enum": ["box", "cylinder"]},
+                            "x_mm": {"type": "number"},
+                            "y_mm": {"type": "number"},
+                            "z_mm": {"type": "number"},
+                            "sx_mm": {"type": "number"},
+                            "sy_mm": {"type": "number"},
+                            "sz_mm": {"type": "number"},
+                            "axis": {"type": "string", "enum": ["x", "y", "z"]},
+                            "tilt_x_deg": {"type": "number"},
+                            "color_hex": {"type": "string"},
+                            "alpha": {"type": "number"},
+                            "module_id": {"type": "string"},
+                        },
+                        "required": ["label", "shape", "x_mm", "y_mm", "z_mm", "sx_mm", "sy_mm"],
+                    },
+                },
+            },
+            "required": ["project_path", "primitives"],
+        },
+    },
 ]
 
 
@@ -543,6 +583,7 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             target_retail_usd=float(args.get("target_retail_usd", 0.0)),
             build_goal=args.get("build_goal", "small_batch"),
             design_language=args.get("design_language", ""),
+            hardware_revision=args.get("hardware_revision", "rev1_bench_rig"),
         )
         return {
             "project_file": str(pf),
@@ -797,6 +838,10 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             project.build_goal = normalize_build_goal(args["build_goal"])
         if "design_language" in args:
             project.design_language = str(args["design_language"]).strip()
+        if "hardware_revision" in args:
+            from .models import normalize_hardware_revision
+
+            project.hardware_revision = normalize_hardware_revision(args["hardware_revision"])
         save_project(project, args["project_path"])
         return {
             "build_goal": project.build_goal,
@@ -893,6 +938,32 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         return {
             "tolerance_chains_count": len(project.tolerance_chains),
             "fmea_items_count": len(project.fmea_items),
+            "physical_sanity": run_physical_sanity_checks(project),
+        }
+
+    if name == "phyre_set_geometry_primitives":
+        project = load_project(args["project_path"])
+        project.geometry_primitives = [
+            SolidPrimitive(
+                label=p["label"],
+                shape=p.get("shape", "box"),
+                x_mm=float(p.get("x_mm", 0.0)),
+                y_mm=float(p.get("y_mm", 0.0)),
+                z_mm=float(p.get("z_mm", 0.0)),
+                sx_mm=float(p.get("sx_mm", 40.0)),
+                sy_mm=float(p.get("sy_mm", 40.0)),
+                sz_mm=float(p.get("sz_mm", 40.0)),
+                axis=p.get("axis", "y"),
+                tilt_x_deg=float(p.get("tilt_x_deg", 0.0)),
+                color_hex=p.get("color_hex", "#52525b"),
+                alpha=float(p.get("alpha", 1.0)),
+                module_id=p.get("module_id", "M1"),
+            )
+            for p in args.get("primitives", [])
+        ]
+        save_project(project, args["project_path"])
+        return {
+            "primitives_count": len(project.geometry_primitives),
             "physical_sanity": run_physical_sanity_checks(project),
         }
 

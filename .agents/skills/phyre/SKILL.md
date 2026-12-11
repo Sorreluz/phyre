@@ -15,11 +15,16 @@ Use this skill when the user wants to analyze a physical product or product cate
 
 Always initialize a workspace **outside** the PhyRE repository (`phyre_init_project`) and persist structured data through PhyRE MCP tools.
 
-### Build Goal & Industrial Design Direction (Set at Start)
-Before selecting parts or enclosure geometry, set `build_goal` and `design_language` in `phyre_init_project` (or update via `phyre_set_enclosure_and_firmware`) based on what the user wants to achieve:
-- `personal` (1 unit on a desk): standard off-the-shelf parts, zero factory molds, folded sheet metal / three-dimensional printing / wood, lowest upfront cost.
-- `small_batch` (100–1,000 units): studio-grade industrial design with low-tooling fabrication (powder-coated bent aluminum, machined accents, custom circuit board), strong direct-sales margin, easy repair.
-- `mass_production` (10,000+ units): sculpted injection-molded enclosures, custom-tooled internal parts, full safety certifications, and lowest unit cost.
+### Hardware Evolution Stage & Build Goal (Start at Revision 1 First)
+Follow iterative hardware evolution (**Raptor 1 → 2 → 3**): get a working open-frame rig on a desk as fast and cheaply as possible before spending time or money on cosmetic shells.
+- **`rev1_bench_rig` (Default — Prove the Physics First):** Mount 100% off-the-shelf core components openly on a flat baseplate or standard aluminum rail. Zero cosmetic enclosures, zero custom molds, zero beauty studio renders—keep every joint, wire, and sensor exposed to measure real performance and close the ~20% unknown gap.
+- **`rev2_integrated` (After Rev 1 bench data):** Delete unnecessary brackets/adapters based on real desk measurements, consolidate wiring onto a carrier circuit board, and wrap a clean serviceable shell around the proven layout.
+- **`rev3_production` (Production scale):** Internalize routing, minimize part count, and move to sculpted factory tooling.
+
+Also set `build_goal` (`personal`, `small_batch`, `mass_production`) for target cost modeling.
+
+### Universal Data-Driven 3D Geometry (`phyre_set_geometry_primitives`)
+For every product—regardless of category—define the physical layout once as parametric solid primitives (`box` and `cylinder` shapes with millimeter coordinates, tilt angles, colors, and `module_id` tags) via `phyre_set_geometry_primitives`. This single data list drives `Studio 3D`, `Exploded 3D`, `X-Ray`, the live triangulated `/api/mesh/<project>.stl` mesh, and `cad_starter.py` simultaneously.
 
 ### Stage 1: OSINT Collection
 1. Call `phyre_generate_osint_plan` for the category (domain-aware: `water`, `air`, `thermal`, `electronics`, `general`).

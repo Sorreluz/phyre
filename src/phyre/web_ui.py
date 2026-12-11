@@ -1257,7 +1257,14 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     const physOk = ps.passed && ps.warning_count === 0;
     const ftoOk = (fto.blockers || []).length === 0;
     const goalInfo = A.build_goal || { label: "Small batch (100–1,000 units)", primary_cost_label: "Prototype parts", primary_cost_usd: bom.prototype_1_unit_usd, fabrication_path: "", design_language: "" };
+    const revLabels = {
+      rev1_bench_rig: "Rev 1 · Open Bench Rig",
+      rev2_integrated: "Rev 2 · Integrated Build",
+      rev3_production: "Rev 3 · Production Form",
+    };
+    const revLabel = revLabels[P.hardware_revision || "rev1_bench_rig"] || "Rev 1 · Open Bench Rig";
     document.getElementById("trust-row").innerHTML = `
+      <span class="pill" style="background:var(--ink);color:#fff;border-color:var(--ink);">${esc(revLabel)}</span>
       <span class="pill">${esc(goalInfo.label)}</span>
       <span class="pill ${physOk ? "pill-green" : ps.passed ? "pill-amber" : "pill-red"}">
         <span class="dot"></span>${physOk ? "Fit & physics verified" : ps.passed ? ps.warning_count + " physics warning" : ps.error_count + " fit error"}
@@ -1513,9 +1520,21 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     const isRotaryDry = /burr|grinder|spindle|lathe|mill/i.test((P.category || "") + " " + allBomText);
     const isWaterProduct = fanCount === 0 && !isRotaryDry && /water|osmosis|carafe|pump|espresso|fluid|reservoir/i.test((P.category || "") + " " + allBomText);
 
-    // STEP 1: Shaded Industrial-Design 3D Engine (Lambertian lighting, back-face culling, Studio/Exploded/X-Ray + STL + Illustrated)
-    document.getElementById("frame-sub").textContent =
-      `Six flat panels form a ${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm enclosure (${enc.wall_mm} mm wall).`;
+    const PRIMS = Array.isArray(P.geometry_primitives) ? P.geometry_primitives : [];
+    const isRev1Bench = (P.hardware_revision || "rev1_bench_rig") === "rev1_bench_rig" && PRIMS.length > 0;
+    const hexToRgb = (hex) => {
+      const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+      if (!m) return [96, 100, 108];
+      const n = parseInt(m[1], 16);
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+
+    // STEP 1: Shaded Industrial-Design 3D Engine (Lambertian + Blinn-Phong lighting, universal primitives + STL Mesh)
+    document.getElementById("frame-sub").textContent = isRev1Bench
+      ? `Open Revision 1 bench rig on a ${enc.width_mm} × ${enc.depth_mm} mm layout (${PRIMS.length} mounted parts — zero custom shell required).`
+      : (PRIMS.length > 0
+        ? `Universal parametric three-dimensional assembly (${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm · ${PRIMS.length} solid primitives).`
+        : `Six flat panels form a ${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm enclosure (${enc.wall_mm} mm wall).`);
 
     const canvas = document.getElementById("viewer-3d");
     const ctx = canvas.getContext("2d");
@@ -1590,8 +1609,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const a = (i / segs) * Math.PI * 2;
         const ca = Math.cos(a) * r;
         const sa = Math.sin(a) * r;
-        const pa = axis === "z" ? [ca, sa, -hl] : [ca, -hl, sa];
-        const pb = axis === "z" ? [ca, sa, hl] : [ca, hl, sa];
+        const pa = axis === "z" ? [ca, sa, -hl] : (axis === "x" ? [-hl, ca, sa] : [ca, -hl, sa]);
+        const pb = axis === "z" ? [ca, sa, hl] : (axis === "x" ? [hl, ca, sa] : [ca, hl, sa]);
         const ra = tiltLocal(pa[0], pa[1], pa[2], tiltX);
         const rb = tiltLocal(pb[0], pb[1], pb[2], tiltX);
         capA.push([cx0 + ra[0], cy0 + ra[1], cz0 + ra[2]]);
@@ -1601,12 +1620,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       const spec = opts.spec ?? 0.16;
       for (let i = 0; i < segs; i++) {
         const j = (i + 1) % segs;
-        // Outward CCW winding
-        const pts = axis === "z"
-          ? [capA[i], capA[j], capB[j], capB[i]]
-          : [capA[i], capA[j], capB[j], capB[i]];
         faces.push({
-          pts: axis === "z" ? [capA[i], capA[j], capB[j], capB[i]] : [capA[i], capB[i], capB[j], capA[j]],
+          pts: (axis === "z" || axis === "x") ? [capA[i], capA[j], capB[j], capB[i]] : [capA[i], capB[i], capB[j], capA[j]],
           rgb,
           alpha,
           stroke: null,
@@ -1615,8 +1630,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         });
       }
       if (!opts.openEnds) {
-        faces.push({ pts: axis === "z" ? [...capA].reverse() : capA, rgb, alpha, stroke: opts.capStroke ?? null, strokeW: 0.5, spec });
-        faces.push({ pts: axis === "z" ? capB : [...capB].reverse(), rgb, alpha, stroke: opts.capStroke ?? null, strokeW: 0.5, spec });
+        faces.push({ pts: (axis === "z" || axis === "x") ? [...capA].reverse() : capA, rgb, alpha, stroke: opts.capStroke ?? null, strokeW: 0.5, spec });
+        faces.push({ pts: (axis === "z" || axis === "x") ? capB : [...capB].reverse(), rgb, alpha, stroke: opts.capStroke ?? null, strokeW: 0.5, spec });
       }
     };
 
@@ -1690,20 +1705,20 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       const glassTint = [214, 228, 234];
       const smokeTank = [148, 154, 162];
 
-      // 4 Matte black silicone feet under base (skipped in pure STL Mesh mode)
-      if (viewMode !== "mesh") {
+      // 4 Matte black silicone feet under base (skipped in pure STL Mesh or custom primitive mode)
+      if (viewMode !== "mesh" && PRIMS.length === 0) {
         const footY = -hh - 6 - spread * 0.9;
         [[-hw + 22, -hd + 22], [hw - 22, -hd + 22], [-hw + 22, hd - 22], [hw - 22, hd - 22]].forEach(([fx, fz]) => {
           addCyl(faces, fx, footY, fz, Math.min(14, w * 0.08), 10, 12, charcoal);
         });
       }
 
-      // Base plate & internal controller board (for non-rotary boxes; rotary grinder draws its own weighted base)
-      if (viewMode !== "mesh" && !isRotaryDry) {
+      // Base plate & internal controller board (for fallback non-primitive boxes)
+      if (viewMode !== "mesh" && PRIMS.length === 0 && !isRotaryDry) {
         addBox(faces, 0, -hh + t / 2 - spread * 0.85, 0, w, t, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
         addBox(faces, isWaterProduct ? hw * 0.25 : 0, -hh + t + 14 - spread * 0.45, isWaterProduct ? -10 : 0, Math.min(w * 0.34, 120), 10, Math.min(d * 0.28, 95), pcbGreen, { stroke: "rgba(24,24,27,0.35)" });
         addBox(faces, isWaterProduct ? hw * 0.25 : -12, -hh + t + 21 - spread * 0.45, isWaterProduct ? -8 : 4, 24, 6, 24, charcoal);
-      } else if (viewMode !== "mesh" && isRotaryDry && (xray || explodeCurrent > 0.05)) {
+      } else if (viewMode !== "mesh" && PRIMS.length === 0 && isRotaryDry && (xray || explodeCurrent > 0.05)) {
         addBox(faces, 0, -hh + 18 - spread * 0.45, 10, Math.min(w * 0.62, 84), 8, Math.min(d * 0.32, 92), pcbGreen, { stroke: "rgba(24,24,27,0.35)" });
       }
 
@@ -1713,6 +1728,43 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 
       if (viewMode === "mesh" && loadedMeshFaces && loadedMeshFaces.length) {
         loadedMeshFaces.forEach((f) => faces.push(f));
+      } else if (PRIMS.length > 0) {
+        // Universal Data-Driven 3D Primitives (works for any physical product with zero category hardcoding)
+        const modOrder = Array.from(new Set(PRIMS.map((p) => p.module_id || "M1")));
+        PRIMS.forEach((pr, idx) => {
+          const rgb = hexToRgb(pr.color_hex);
+          const mIdx = Math.max(0, modOrder.indexOf(pr.module_id || "M1"));
+          const isBase = idx === 0 && /base|plate|board|frame|rail/i.test(pr.label || "");
+          const liftY = isBase ? -spread * 0.45 : (mIdx * 0.55 + 0.35) * spread;
+          const baseAlpha = Number(pr.alpha ?? 1);
+          const effAlpha = xray ? Math.min(baseAlpha, isBase ? 0.35 : 0.48) : baseAlpha;
+          const tiltRad = (Number(pr.tilt_x_deg || 0) * Math.PI) / 180;
+          if ((pr.shape || "box").toLowerCase() === "cylinder") {
+            addOrientedCyl(
+              faces,
+              Number(pr.x_mm || 0),
+              Number(pr.y_mm || 0) + liftY,
+              Number(pr.z_mm || 0),
+              Math.max(1, Number(pr.sx_mm || 20) / 2),
+              Math.max(1, Number(pr.sy_mm || 20)),
+              24,
+              rgb,
+              { axis: (pr.axis || "y").toLowerCase(), tiltX: tiltRad, alpha: effAlpha, spec: 0.22 }
+            );
+          } else {
+            addBox(
+              faces,
+              Number(pr.x_mm || 0),
+              Number(pr.y_mm || 0) + liftY,
+              Number(pr.z_mm || 0),
+              Math.max(1, Number(pr.sx_mm || 20)),
+              Math.max(1, Number(pr.sy_mm || 20)),
+              Math.max(1, Number(pr.sz_mm || 20)),
+              rgb,
+              { tiltX: tiltRad, alpha: effAlpha, stroke: "rgba(24,24,27,0.22)", spec: 0.14 }
+            );
+          }
+        });
       } else if (isWaterProduct) {
         // Countertop Water Purifier / Dispenser Architecture
         const rearTankD = d * 0.27;
@@ -2093,7 +2145,23 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       draw3D();
     });
 
-    // Visual Panel Cut Sheet (4 pictorial cards beneath 3D viewer)
+    // Visual Panel Cut Sheet (or Open Bench Rig Module Layout for Rev 1 primitive builds)
+    const cutGridEl = document.getElementById("cut-grid");
+    if (isRev1Bench) {
+      cutGridEl.innerHTML = PRIMS.slice(0, 8).map((pr, idx) => `
+        <div class="cut-card">
+          <div class="cut-head">
+            <span class="letter-dot">${esc(pr.module_id || ("P" + (idx + 1)))}</span>
+            <span class="cut-qty">${pr.shape === "cylinder" ? "Cyl" : "Box"}</span>
+          </div>
+          <div>
+            <div class="cut-name">${esc(pr.label)}</div>
+            <div class="cut-dim">${pr.shape === "cylinder" ? `Ø${pr.sx_mm} × ${pr.sy_mm} mm` : `${pr.sx_mm} × ${pr.sz_mm} × ${pr.sy_mm} mm`}</div>
+            <div class="cut-note">Open bench mount @ (${pr.x_mm}, ${pr.y_mm}, ${pr.z_mm}) mm</div>
+          </div>
+        </div>
+      `).join("");
+    } else {
     const cutPanels = [
       {
         letter: "A",
@@ -2154,6 +2222,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
     `).join("");
+    }
 
     // STEP 2: IKEA Mechanical Assembly Illustration (Fans, Filters / Core Modules & Seals)
     if (fanCount >= 2 && hasSidePanels) {

@@ -478,11 +478,35 @@ def evaluate_fmea_and_dfma(project: PhysicalProject) -> tuple[list[dict[str, Any
     ots_count = sum(1 for b in project.bom if (b.acquisition_type or "off_the_shelf") != "custom_fabricated")
     custom_count = len(project.bom) - ots_count
 
+    # Revision 1 ("Raptor 1") anti-over-engineering gate: warn on expensive cosmetic shells before physics are proven
+    if getattr(project, "hardware_revision", "rev1_bench_rig") == "rev1_bench_rig":
+        heavy_custom_shells = [
+            b.item
+            for b in project.bom
+            if (b.acquisition_type or "off_the_shelf") == "custom_fabricated"
+            and b.proto_total_usd > 60.0
+            and any(k in f"{b.item} {b.specification}".lower() for k in ("chassis", "enclosure", "shell", "housing", "unibody"))
+        ]
+        if heavy_custom_shells:
+            issues.append(
+                {
+                    "check": "rev1_premature_custom_enclosure",
+                    "severity": "WARNING",
+                    "component": "Revision 1 Bench Rig",
+                    "message": (
+                        f"Revision 1 bench rig includes expensive custom enclosure(s) ({', '.join(heavy_custom_shells)}). "
+                        "Prove the core physics first on an open flat baseplate or aluminum rail with off-the-shelf parts, "
+                        "then move cosmetic enclosures to Revision 2."
+                    ),
+                }
+            )
+
     return issues, {
         "fmea_count": len(fmea_rows),
         "max_rpn": max((r["rpn"] for r in fmea_rows), default=0),
         "fmea_rows": fmea_rows,
         "dfma": {
+            "hardware_revision": getattr(project, "hardware_revision", "rev1_bench_rig"),
             "total_bom_lines": len(project.bom),
             "off_the_shelf_count": ots_count,
             "custom_fabricated_count": custom_count,
