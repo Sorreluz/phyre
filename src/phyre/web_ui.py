@@ -678,6 +678,65 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       color: var(--ink-2);
     }}
     .checklist-box li {{ margin-bottom: 4px; }}
+    .handoff-grid {{
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-top: 14px;
+    }}
+    @media (max-width: 640px) {{
+      .handoff-grid {{ grid-template-columns: 1fr; }}
+    }}
+    .handoff-box {{
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 0.84rem;
+    }}
+    .handoff-agent {{
+      background: #18181b;
+      border-color: #18181b;
+      color: #f4f4f5;
+    }}
+    .handoff-head {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }}
+    .role-pill {{
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--subtle);
+      color: var(--ink);
+    }}
+    .role-pill-agent {{
+      background: #27272a;
+      color: #fafaf9;
+    }}
+    .agent-prompt-txt {{
+      margin: 0;
+      font-size: 0.82rem;
+      line-height: 1.5;
+      color: #d4d4d8;
+    }}
+    .copy-prompt-btn {{
+      background: #27272a;
+      border: 1px solid #3f3f46;
+      color: #fafaf9;
+      border-radius: 6px;
+      padding: 3px 9px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+    .copy-prompt-btn:hover {{ border-color: #a1a1aa; }}
     .buy-link {{
       color: var(--ink);
       font-size: 0.78rem;
@@ -831,7 +890,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
 
     <section id="build-guide">
       <h2>Step-by-Step Prototype Build Guide</h2>
-      <p class="section-desc">Everything required to assemble, wire, and verify a desk prototype—shown directly in order.</p>
+      <p class="section-desc">Each step splits hands-on <strong>Human</strong> work from <strong>Agent</strong> instructions you can copy straight into your coding agent.</p>
 
       <div class="action-status" id="action-status"></div>
 
@@ -839,11 +898,12 @@ def render_dashboard_html(project: PhysicalProject) -> str:
         <div class="ikea-step-head">
           <span class="step-circle">1</span>
           <div>
-            <h3 class="step-heading">Gather &amp; lay out prototype parts</h3>
+            <h3 class="step-heading">Order &amp; lay out prototype parts</h3>
             <p class="step-sub" id="step1-sub"></p>
           </div>
         </div>
         <div class="checklist-grid" id="parts-checklist"></div>
+        <div class="handoff-grid" id="handoff-1"></div>
       </div>
 
       <div class="ikea-step">
@@ -863,6 +923,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
         </div>
         <div class="col-label" style="margin-bottom:8px;">Panel Cut Sheet</div>
         <div class="table-wrap"><table id="cutsheet-table"></table></div>
+        <div class="handoff-grid" id="handoff-2"></div>
       </div>
 
       <div class="ikea-step">
@@ -875,6 +936,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
         </div>
         <div class="wiring-svg-wrap" id="wiring-svg-container"></div>
         <div class="table-wrap"><table id="wiring-table"></table></div>
+        <div class="handoff-grid" id="handoff-3"></div>
       </div>
 
       <div class="ikea-step">
@@ -882,14 +944,15 @@ def render_dashboard_html(project: PhysicalProject) -> str:
           <div style="display:flex;align-items:center;gap:12px;">
             <span class="step-circle">4</span>
             <div>
-              <h3 class="step-heading">Program the controller &amp; run safety checks</h3>
-              <p class="step-sub">Connect the microcontroller board by cable, upload the controller program, and verify every rule below.</p>
+              <h3 class="step-heading">Program the controller &amp; power on</h3>
+              <p class="step-sub">Upload the controller program over cable and verify startup and safety shutoff behavior.</p>
             </div>
           </div>
           <button class="btn-secondary" type="button" id="step4-action-btn" style="padding:6px 12px;font-size:0.78rem;"></button>
         </div>
         <ol class="unknown-list" id="firmware-steps-list" style="margin-bottom:14px;"></ol>
-        <details style="margin-top:8px;">
+        <div class="handoff-grid" id="handoff-4"></div>
+        <details style="margin-top:12px;">
           <summary><span>View starter code &amp; 3D script</span></summary>
           <div class="details-body">
             <div class="code-head">
@@ -905,6 +968,17 @@ def render_dashboard_html(project: PhysicalProject) -> str:
             <pre class="diagram" id="cad-code"></pre>
           </div>
         </details>
+      </div>
+
+      <div class="ikea-step">
+        <div class="ikea-step-head">
+          <span class="step-circle">5</span>
+          <div>
+            <h3 class="step-heading">Measure on your desk &amp; iterate to Revision 2</h3>
+            <p class="step-sub">Real hardware closes the final 20% that public data cannot measure. Feed your bench measurements back to your agent.</p>
+          </div>
+        </div>
+        <div class="handoff-grid" id="handoff-5" style="margin-top:0;"></div>
       </div>
     </section>
   </main>
@@ -1462,7 +1536,53 @@ def render_dashboard_html(project: PhysicalProject) -> str:
 
     document.getElementById("firmware-code").textContent = BF.firmware_cpp || "";
     document.getElementById("cad-code").textContent = BF.cad_python || "";
-    document.querySelectorAll(".copy-btn").forEach((btn) => {{
+
+    // Human + Agent Hand-Off Cards for Steps 1-5
+    const targetName = P.target_product_name || P.project_name;
+    const renderHandoff = (elId, humanText, agentPrompt) => {{
+      const pid = elId + "-prompt";
+      document.getElementById(elId).innerHTML = `
+        <div class="handoff-box">
+          <div class="handoff-head"><span class="role-pill">Human action</span></div>
+          <p class="item-body" style="color:var(--ink);">${{esc(humanText)}}</p>
+        </div>
+        <div class="handoff-box handoff-agent">
+          <div class="handoff-head">
+            <span class="role-pill role-pill-agent">Agent instruction</span>
+            <button class="copy-prompt-btn" type="button" data-copy="${{pid}}">Copy prompt</button>
+          </div>
+          <p class="agent-prompt-txt" id="${{pid}}">${{esc(agentPrompt)}}</p>
+        </div>
+      `;
+    }};
+
+    renderHandoff(
+      "handoff-1",
+      "Click the Buy links above to order one prototype set, then lay every part out on a clear workbench and check quantities before cutting or wiring.",
+      `Check current stock and exact part numbers for all ${{(P.bom || []).length}} components in ${{targetName}}, flag any long-lead parts, and update bom_should_cost.csv with direct in-stock drop-in alternatives.`
+    );
+    renderHandoff(
+      "handoff-2",
+      `Upload the generated cut files to a local sheet-metal or 3D-printing shop (${{enc.width_mm}} × ${{enc.depth_mm}} × ${{enc.height_mm}} mm), then bolt the panels together and seat the perimeter sealing gaskets.`,
+      `Expand cad_starter.py for ${{targetName}} (${{enc.width_mm}} × ${{enc.depth_mm}} × ${{enc.height_mm}} mm, ${{enc.wall_mm}} mm wall) to include exact fastener holes, ${{fanCount >= 2 ? fanCount + " circular " + fanDia + " mm fan cutouts, " : ""}}gasket flanges, and flat-pattern fabrication drawings ready for cutting.`
+    );
+    renderHandoff(
+      "handoff-3",
+      "Connect the power adapter, controller board, motors, sensors, and screen following the wiring illustration above—double-check polarity and voltage rails before plugging into wall power.",
+      `Convert wiring_guide.csv for ${{targetName}} into a complete pin-mapped circuit schematic and two-layer circuit board layout with reverse-polarity protection and mounting holes matching the enclosure.`
+    );
+    renderHandoff(
+      "handoff-4",
+      "Connect the microcontroller board to your computer with a cable, press Upload to board (or open the sketch in Arduino), then verify the start button and deliberate fault shutoff.",
+      `Complete firmware_starter.cpp for ${{targetName}} by adding real sensor drivers, smooth closed-loop speed control, display rendering, and hardware fault lockouts, then compile and upload it to the connected board.`
+    );
+    renderHandoff(
+      "handoff-5",
+      `Run the ${{(P.validation_tests || []).length}} bench validation tests on your assembled prototype and record real numbers (output performance, sound level in decibels, power draw in watts, and any sealing or thermal issues).`,
+      `Ingest my measured bench test results into project.json for ${{targetName}}, upgrade matching unverified parameters to verified values, re-run physical sanity checks, and generate Revision 2 updates for the frame, parts list, and controller code.`
+    );
+
+    document.querySelectorAll(".copy-btn, .copy-prompt-btn").forEach((btn) => {{
       btn.addEventListener("click", async () => {{
         const targetEl = document.getElementById(btn.dataset.copy);
         try {{
