@@ -743,10 +743,10 @@ def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
             pin = "24V IN -> 5V OUT"
             sig = "Regulated Logic Power Rail for Controller and Sensors"
             role = "power"
-        elif _has_word(name_low, "esp32", "mcu", "controller", "microcontroller", "pcba", "main board", "driver board", "carrier board"):
-            rail = "3.3-Volt Regulated"
-            pin = "MCU Core"
-            sig = "Central Microcontroller Board (3.3V / 5V / GND)"
+        elif _has_word(name_low, "esp32", "mcu", "controller", "microcontroller", "pcba", "main board", "driver board", "carrier board", "mosfet", "relay", "power driver"):
+            rail = "Main Direct-Current Bus + 3.3V Logic Gate" if _has_word(name_low, "mosfet", "relay", "power driver") else "3.3-Volt Regulated"
+            pin = "MCU Gate -> 24V Load" if _has_word(name_low, "mosfet", "relay", "power driver") else "MCU Core"
+            sig = "Off-the-Shelf Power Switch / MOSFET Driver Stage" if _has_word(name_low, "mosfet", "relay", "power driver") else "Central Microcontroller Board (3.3V / 5V / GND)"
             role = "controller"
         elif _has_word(name_low, "microswitch", "interlock", "limit switch", "safety switch", "sensor", "probe", "tds", "pm2.5", "voc", "optical", "float", "load cell", "flow", "pressure", "temp") or _has_word(text, "microswitch", "interlock", "limit switch"):
             gpio = sensor_pins[sen_idx % len(sensor_pins)]

@@ -488,6 +488,24 @@ def check_interface_mating(project: PhysicalProject) -> list[dict[str, Any]]:
                 )
                 continue
 
+            # Switching/driver breakouts (MOSFETs, relays) specify a MAXIMUM voltage rating (V_rated >= V_bus passes!)
+            is_switch_driver = any(k in low for k in ("mosfet", "relay", "transistor", "driver breakout", "power controller", "switch module"))
+            if is_switch_driver and pts:
+                max_rated_v = max(pts)
+                if max_rated_v < max(psu_voltages):
+                    issues.append(
+                        {
+                            "check": "voltage_interface_match",
+                            "severity": "ERROR",
+                            "component": item.item,
+                            "message": (
+                                f"Switching driver maximum voltage rating ({max_rated_v:g}V) is below "
+                                f"bus voltage ({max(psu_voltages):g}V); use a higher-voltage MOSFET or relay."
+                            ),
+                        }
+                    )
+                continue
+
             # Check if declared operating voltage fits any available DC rail or range
             if pts or rngs:
                 compatible = False
