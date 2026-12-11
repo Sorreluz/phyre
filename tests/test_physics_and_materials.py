@@ -190,6 +190,102 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             self.assertEqual(upd_res["build_goal"], "mass_production")
             self.assertEqual(upd_res["design_language"], "Sculpted matte ABS shell")
 
+    def test_water_physics_pin_mapped_firmware_cad_and_self_improvement_loop(self) -> None:
+        import ast
+        from phyre.generators import (
+            build_wiring_rows,
+            render_cad_starter_script,
+            render_firmware_starter_cpp,
+        )
+        from phyre.retrospective import load_learnings, run_retrospective
+
+        proj = make_synthetic_complete_project()
+        proj.category = "countertop reverse osmosis water purifier"
+        proj.enclosure = EnclosureDimensions(width_mm=210.0, depth_mm=360.0, height_mm=370.0, wall_mm=1.5)
+        proj.firmware_state_machine = [
+            "IDLE: Confirm vessel seated.",
+            "FILTRATION_FILL: Run booster pump until full.",
+            "AUTO_FLUSH: Open flush solenoid for 15 seconds.",
+            "SAFETY_LOCKOUT: Cut all actuators on leak.",
+        ]
+        proj.bom = [
+            BOMItem("Fluidics", "24V 75GPD Diaphragm Pump", "24V 1.5A (36W) 75 PSI", 1, 24.0, 12.0, 9.0, "OEM", part_number="SYNTH-PUMP-75", order_url="https://example.com/pump"),
+            BOMItem("Fluidics", "24V Auto-Flush Solenoid Valve", "24V (6W) normally closed", 1, 12.0, 4.5, 3.2, "DigiKey", part_number="SYNTH-SOL-24", order_url="https://example.com/sol"),
+            BOMItem("Fluidics", "Silicone Tubing & Fittings", "Food-grade 1/4-in tube", 1, 10.0, 3.0, 2.0, "McMaster-Carr", part_number="SYNTH-TUBE-04", order_url="https://example.com/tube"),
+            BOMItem("Electronics", "Controller + 24V Pump/Solenoid Driver Board (ESP32)", "2-layer board", 1, 28.0, 8.0, 5.5, "JLCPCB", part_number="SYNTH-MCU-1", order_url="https://example.com/mcu"),
+            BOMItem("Electronics", "External 24V 3A (72W) Power Adapter", "24V 72W UL Class II", 1, 16.0, 4.5, 3.5, "DigiKey", part_number="SYNTH-PSU-72", order_url="https://example.com/psu"),
+            BOMItem("Sensors", "Optical Vessel & Conductivity Sensors", "3.3V digital + analog", 1, 18.0, 6.0, 4.0, "DigiKey", part_number="SYNTH-SEN-1", order_url="https://example.com/sen"),
+            BOMItem("Vessel", "1.8 L Borosilicate Carafe", "1.8 L clean carafe", 1, 20.0, 7.0, 5.0, "OEM", part_number="SYNTH-CARAFE-18", order_url="https://example.com/carafe"),
+            BOMItem("Vessel", "3.6 L Dual-Chamber Rear Tank", "3.6 L feed/reject tank", 1, 25.0, 8.0, 5.0, "OEM", part_number="SYNTH-TANK-36", order_url="https://example.com/tank"),
+        ]
+        proj.validation_tests = [
+            ValidationTest("Fill Speed", "Permeate flux", "Time 1.8 L fill", "<= 10 minutes per 1.8 L"),
+        ]
+
+        # 1. Physics checks pass on valid power budget (47W <= 72W), volume packing (5.4L / 27L), and fill time (9.1 min <= 10 min)
+        res_ok = run_physical_sanity_checks(proj)
+        self.assertTrue(res_ok["passed"])
+        self.assertEqual(res_ok["warning_count"], 0)
+        self.assertEqual(res_ok["sourcing_readiness"]["ready_pct"], 100.0)
+
+        # 2. Catch overloaded power supply, impossible fill time, and tank volume overflow
+        proj_bad = make_synthetic_complete_project()
+        proj_bad.category = "countertop water purifier"
+        proj_bad.enclosure = EnclosureDimensions(width_mm=150.0, depth_mm=150.0, height_mm=250.0, wall_mm=2.0)
+        proj_bad.bom = [
+            BOMItem("Fluidics", "24V 75GPD Pump", "24V (50W)", 1, 24.0, 12.0),
+            BOMItem("Electronics", "Small Power Adapter", "24V (30W)", 1, 10.0, 3.0),
+            BOMItem("Vessel", "5.0 L Tank + 1.8 L Carafe", "5.0 L total", 1, 20.0, 7.0),
+        ]
+        proj_bad.validation_tests = [
+            ValidationTest("Unrealistic Fill", "Flux", "Timer", "<= 2 minutes for 1.8 L"),
+        ]
+        res_bad = run_physical_sanity_checks(proj_bad)
+        self.assertFalse(res_bad["passed"])
+        bad_checks = {i["check"] for i in res_bad["issues"]}
+        self.assertIn("power_budget", bad_checks)
+        self.assertIn("volume_packing", bad_checks)
+        self.assertIn("hydraulic_fill_time", bad_checks)
+
+        # 3. Wiring classifies controller board properly, excludes passive tubing, and assigns real GPIO pins
+        wiring = build_wiring_rows(proj)
+        by_comp = {r["component"]: r for r in wiring}
+        self.assertNotIn("Silicone Tubing & Fittings", by_comp)
+        self.assertEqual(by_comp["Controller + 24V Pump/Solenoid Driver Board (ESP32)"]["role"], "controller")
+        self.assertIn("GPIO", by_comp["24V 75GPD Diaphragm Pump"]["pin"])
+
+        # 4. Firmware contains project-specific states & pins; CAD generates valid water dispenser archetype
+        fw = render_firmware_starter_cpp(proj)
+        self.assertIn("FILTRATION_FILL", fw)
+        self.assertIn("AUTO_FLUSH", fw)
+        self.assertIn("SAFETY_LOCKOUT", fw)
+        self.assertIn("15000UL", fw)
+
+        cad = render_cad_starter_script(proj)
+        ast.parse(cad)
+        self.assertIn("water_dispenser_enclosure", cad)
+        self.assertIn("alcove_cut", cad)
+
+        # 5. End-of-run retrospective audits engine gaps and persists anonymized cross-run learnings
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / "water_ws"
+            learnings_file = Path(tmp) / "learnings.json"
+            save_project(proj, ws)
+            # Add an unclassified mystery component to trigger learning hint capture
+            proj.bom.append(BOMItem("Aux", "Quantum Flux Capacitor Module", "5V mystery bus", 1, 5.0, 2.0))
+            save_project(proj, ws)
+
+            retro = dispatch_tool(
+                "phyre_run_retrospective",
+                {"project_path": str(ws), "learnings_path": str(learnings_file)},
+            )
+            self.assertEqual(retro["domain"], "water")
+            self.assertGreaterEqual(retro["engine_gap_count"], 1)
+            self.assertTrue((ws / "ENGINE_IMPROVEMENTS.md").is_file())
+            learned = load_learnings(learnings_file)
+            self.assertEqual(learned["runs_completed"], 1)
+            self.assertIn("quantum", learned["learned_wiring_hints"])
+
 
 if __name__ == "__main__":
     unittest.main()

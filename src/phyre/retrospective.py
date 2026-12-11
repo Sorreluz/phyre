@@ -1,0 +1,360 @@
+"""Self-improving retrospective engine and anonymized local learnings store for PhyRE."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from .models import PhysicalProject
+from .physics import run_physical_sanity_checks
+from .pipeline import evaluate_stage_gates
+
+DEFAULT_LEARNINGS_PATH = Path.home() / ".phyre" / "learnings.json"
+
+
+def resolve_learnings_path(custom_path: str | Path | None = None) -> Path:
+    """Resolve the local learnings JSON path (outside any git repo)."""
+    if custom_path:
+        return Path(custom_path)
+    env = os.environ.get("PHYRE_LEARNINGS_PATH", "").strip()
+    if env:
+        return Path(env)
+    return DEFAULT_LEARNINGS_PATH
+
+
+def load_learnings(path: str | Path | None = None) -> dict[str, Any]:
+    """Load anonymized cross-project engine learnings from disk."""
+    target = resolve_learnings_path(path)
+    if not target.is_file():
+        return {
+            "schema_version": 1,
+            "runs_completed": 0,
+            "categories_seen": {},
+            "learned_wiring_hints": {},
+            "recurring_engine_gaps": {},
+            "history": [],
+        }
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return data
+    except (OSError, json.JSONDecodeError):
+        pass
+    return {
+        "schema_version": 1,
+        "runs_completed": 0,
+        "categories_seen": {},
+        "learned_wiring_hints": {},
+        "recurring_engine_gaps": {},
+        "history": [],
+    }
+
+
+def load_learned_wiring_hints(path: str | Path | None = None) -> dict[str, dict[str, str]]:
+    """Return learned keyword -> {power_rail, signal_interface, role} hints for future runs."""
+    data = load_learnings(path)
+    hints = data.get("learned_wiring_hints")
+    return hints if isinstance(hints, dict) else {}
+
+
+def _detect_domain_tag(project: PhysicalProject) -> str:
+    blob = f"{project.category} " + " ".join(f"{b.subsystem} {b.item}" for b in project.bom)
+    low = blob.lower()
+    if any(k in low for k in ("osmosis", "water", "carafe", "pump", "espresso", "coffee", "fluid")):
+        return "water"
+    if any(k in low for k in ("hepa", "air", "fan", "blower", "cfm", "purifier")):
+        return "air"
+    if any(k in low for k in ("heater", "thermal", "peltier", "compressor", "kettle", "oven")):
+        return "thermal"
+    if any(k in low for k in ("battery", "charger", "pcb", "speaker", "camera", "sensor")):
+        return "electronics"
+    return "general"
+
+
+def audit_engine_gaps(project: PhysicalProject, workspace: Path | None = None) -> dict[str, Any]:
+    """Audit PhyRE's own generated outputs on a completed project to surface concrete engine gaps."""
+    from .generators import (
+        build_wiring_rows,
+        render_cad_starter_script,
+        render_firmware_starter_cpp,
+    )
+
+    domain = _detect_domain_tag(project)
+    gates = evaluate_stage_gates(project)
+    sanity = run_physical_sanity_checks(project)
+    wiring = build_wiring_rows(project)
+    cad_src = render_cad_starter_script(project)
+    fw_src = render_firmware_starter_cpp(project)
+
+    gaps: list[dict[str, Any]] = []
+    suggested_wiring_hints: dict[str, dict[str, str]] = {}
+
+    # 1. Wiring classification blind spots
+    unclassified = [r for r in wiring if "check part sheet" in r["power_rail"].lower()]
+    if unclassified:
+        names = [r["component"] for r in unclassified]
+        gaps.append(
+            {
+                "id": "wiring_unclassified_components",
+                "area": "src/phyre/generators.py",
+                "severity": "MEDIUM",
+                "summary": f"{len(unclassified)} component(s) fell through to generic wiring ('Check Part Sheet').",
+                "evidence": ", ".join(names),
+                "proposed_fix": "Add explicit classifier keywords and GPIO pin templates in build_wiring_rows() for these component types.",
+            }
+        )
+        for r in unclassified:
+            tokens = re.findall(r"[a-z]{4,}", r["component"].lower())
+            if tokens:
+                suggested_wiring_hints[tokens[0]] = {
+                    "power_rail": "3.3-Volt or 5-Volt Regulated",
+                    "signal_interface": "Assigned Digital/Analog Pin",
+                    "role": "sensor",
+                }
+
+    # 2. Controller board misclassified as actuator/load
+    misclassified_ctrl = [
+        r
+        for r in wiring
+        if any(k in r["component"].lower() for k in ("controller", "esp32", "mcu", "pcba", "main board"))
+        and "microcontroller" not in r["signal_interface"].lower()
+    ]
+    if misclassified_ctrl:
+        gaps.append(
+            {
+                "id": "wiring_controller_misclassified",
+                "area": "src/phyre/generators.py",
+                "severity": "HIGH",
+                "summary": "Central controller board was misclassified as an actuator or peripheral load.",
+                "evidence": ", ".join(r["component"] for r in misclassified_ctrl),
+                "proposed_fix": "Match controller/MCU keywords ahead of actuator keywords in build_wiring_rows().",
+            }
+        )
+
+    # 3. Parametric CAD archetype coverage
+    if "generic_shell" in cad_src and domain in ("air", "water", "thermal"):
+        gaps.append(
+            {
+                "id": f"cad_generic_fallback_{domain}",
+                "area": "src/phyre/generators.py",
+                "severity": "MEDIUM",
+                "summary": f"CAD generator fell back to a generic shell for a '{domain}' product.",
+                "evidence": f"Category '{project.category}' produced generic envelope geometry.",
+                "proposed_fix": f"Add a dedicated parametric CadQuery archetype for '{domain}' products with realistic cutouts and mounting mounts.",
+            }
+        )
+
+    # 4. Firmware state coverage vs Stage 5 declared states
+    declared_states = [
+        re.sub(r"[^A-Z0-9_]", "_", s.split(":", 1)[0].strip().upper())
+        for s in project.firmware_state_machine
+        if s.strip()
+    ]
+    missing_states = [st for st in declared_states if st and st not in fw_src]
+    if missing_states:
+        gaps.append(
+            {
+                "id": "firmware_missing_declared_states",
+                "area": "src/phyre/generators.py",
+                "severity": "MEDIUM",
+                "summary": "Generated firmware skipped one or more declared project control states.",
+                "evidence": ", ".join(missing_states),
+                "proposed_fix": "Ensure render_firmware_starter_cpp() emits an enum entry and switch branch for every declared state.",
+            }
+        )
+
+    # 5. Part-number & direct-link sourcing readiness
+    readiness = sanity.get("sourcing_readiness", {})
+    total_parts = int(readiness.get("total_parts", 0))
+    verified_pns = int(readiness.get("verified_part_numbers", 0))
+    if total_parts > 0 and verified_pns < total_parts:
+        gaps.append(
+            {
+                "id": "parts_missing_verified_part_numbers",
+                "area": "workspace/project.json",
+                "severity": "LOW",
+                "summary": f"{total_parts - verified_pns} of {total_parts} prototype parts lack an explicit manufacturer part number.",
+                "evidence": f"Sourcing readiness: {readiness.get('ready_pct', 0.0)}%",
+                "proposed_fix": "Populate part_number and direct distributor order_url on each BOMItem before ordering.",
+            }
+        )
+
+    # 6. Domain physics rule coverage
+    if domain == "thermal":
+        gaps.append(
+            {
+                "id": "physics_missing_thermal_model",
+                "area": "src/phyre/physics.py",
+                "severity": "MEDIUM",
+                "summary": "Thermal dissipation and heat-flux sanity checks are not yet modeled for thermal appliances.",
+                "evidence": f"Category '{project.category}' classified as thermal domain.",
+                "proposed_fix": "Add thermal wattage-to-temperature-rise and insulation clearance checks in src/phyre/physics.py.",
+            }
+        )
+
+    # 7. Visual studio renders presence (informational when workspace is provided)
+    if workspace and workspace.exists():
+        from .web_ui import discover_visual_assets
+
+        assets = discover_visual_assets(workspace)
+        if not assets.get("concept_render"):
+            gaps.append(
+                {
+                    "id": "missing_studio_concept_render",
+                    "area": "workspace/renders",
+                    "severity": "LOW",
+                    "summary": "No studio concept render found in workspace/renders/.",
+                    "evidence": "Expected renders/concept_render.png or .jpg",
+                    "proposed_fix": "Generate a studio concept render and exploded assembly illustration matching the verified dimensions.",
+                }
+            )
+
+    return {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "domain": domain,
+        "build_goal": project.build_goal,
+        "stages_completed": gates["stages_completed"],
+        "stages_total": gates["stages_total"],
+        "physical_sanity_passed": sanity["passed"],
+        "sourcing_readiness": readiness,
+        "engine_gap_count": len(gaps),
+        "gaps": gaps,
+        "suggested_wiring_hints": suggested_wiring_hints,
+    }
+
+
+def record_retrospective_learning(
+    report: dict[str, Any],
+    learnings_path: str | Path | None = None,
+) -> Path:
+    """Persist anonymized engine learnings from a run into the local learnings store."""
+    target = resolve_learnings_path(learnings_path)
+    data = load_learnings(target)
+
+    data["runs_completed"] = int(data.get("runs_completed", 0)) + 1
+    domain = str(report.get("domain", "general"))
+    cats = data.setdefault("categories_seen", {})
+    cats[domain] = int(cats.get(domain, 0)) + 1
+
+    # Merge newly suggested wiring hints without overwriting existing ones
+    hints = data.setdefault("learned_wiring_hints", {})
+    for kw, hint in (report.get("suggested_wiring_hints") or {}).items():
+        if kw not in hints:
+            hints[kw] = hint
+
+    # Tally recurring engine gaps across runs so highest-impact engine upgrades rise to the top
+    recurring = data.setdefault("recurring_engine_gaps", {})
+    for g in report.get("gaps", []):
+        gid = g["id"]
+        entry = recurring.get(
+            gid,
+            {
+                "count": 0,
+                "area": g["area"],
+                "severity": g["severity"],
+                "summary": g["summary"],
+                "proposed_fix": g["proposed_fix"],
+            },
+        )
+        entry["count"] = int(entry.get("count", 0)) + 1
+        entry["last_seen"] = report["timestamp"]
+        recurring[gid] = entry
+
+    history = data.setdefault("history", [])
+    history.append(
+        {
+            "timestamp": report["timestamp"],
+            "domain": domain,
+            "build_goal": report.get("build_goal", "small_batch"),
+            "engine_gap_count": report.get("engine_gap_count", 0),
+            "gap_ids": [g["id"] for g in report.get("gaps", [])],
+        }
+    )
+    data["history"] = history[-50:]
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return target
+
+
+def render_engine_improvements_markdown(
+    project: PhysicalProject,
+    report: dict[str, Any],
+    learnings: dict[str, Any],
+) -> str:
+    """Render a clean, actionable ENGINE_IMPROVEMENTS.md report for self-improving PhyRE."""
+    lines = [
+        f"# PhyRE Self-Improvement Audit — {project.target_product_name}",
+        "",
+        f"- **Domain detected:** `{report['domain']}`",
+        f"- **Build goal:** `{report['build_goal']}`",
+        f"- **Stages complete:** {report['stages_completed']}/{report['stages_total']}",
+        f"- **Physical sanity passed:** `{report['physical_sanity_passed']}`",
+        f"- **Part-number sourcing readiness:** {report['sourcing_readiness'].get('verified_part_numbers', 0)}/{report['sourcing_readiness'].get('total_parts', 0)} ({report['sourcing_readiness'].get('ready_pct', 0.0)}%)",
+        f"- **Total local runs learned from:** {learnings.get('runs_completed', 1)}",
+        "",
+        "## Engine Gaps Detected on This Run",
+        "",
+    ]
+
+    gaps = report.get("gaps", [])
+    if not gaps:
+        lines.append("Zero engine blind spots detected on this run.")
+        lines.append("")
+    else:
+        for g in gaps:
+            lines.append(f"### [{g['severity']}] `{g['id']}` (`{g['area']}`)")
+            lines.append(f"- **Finding:** {g['summary']}")
+            lines.append(f"- **Evidence:** {g['evidence']}")
+            lines.append(f"- **Proposed engine upgrade:** {g['proposed_fix']}")
+            lines.append("")
+
+    recurring = learnings.get("recurring_engine_gaps", {})
+    if recurring:
+        lines.extend(["## Top Recurring Engine Upgrades Across All Runs", ""])
+        ranked = sorted(recurring.items(), key=lambda kv: (-int(kv[1].get("count", 0)), kv[0]))
+        lines.append("| Gap ID | Runs Hit | Area | Proposed Fix |")
+        lines.append("| :--- | ---: | :--- | :--- |")
+        for gid, meta in ranked[:10]:
+            lines.append(
+                f"| `{gid}` | {meta['count']} | `{meta['area']}` | {meta['proposed_fix']} |"
+            )
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def run_retrospective(
+    project: PhysicalProject,
+    workspace: Path | None = None,
+    learnings_path: str | Path | None = None,
+    persist_learning: bool = True,
+) -> dict[str, Any]:
+    """Run the end-of-project self-improvement audit, update local learnings, and write ENGINE_IMPROVEMENTS.md."""
+    report = audit_engine_gaps(project, workspace=workspace)
+    saved_learnings_path: str | None = None
+    if persist_learning:
+        saved_learnings_path = str(record_retrospective_learning(report, learnings_path=learnings_path))
+    learnings = load_learnings(learnings_path)
+
+    report_md_path: str | None = None
+    if workspace:
+        ws = Path(workspace)
+        ws.mkdir(parents=True, exist_ok=True)
+        md_file = ws / "ENGINE_IMPROVEMENTS.md"
+        md_file.write_text(
+            render_engine_improvements_markdown(project, report, learnings),
+            encoding="utf-8",
+        )
+        report_md_path = str(md_file)
+
+    return {
+        **report,
+        "learnings_path": saved_learnings_path,
+        "runs_completed_total": learnings.get("runs_completed", 0),
+        "report_md": report_md_path,
+    }

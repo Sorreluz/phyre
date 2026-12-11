@@ -1067,7 +1067,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
             <a class="buy-link" href="${esc(BUY[b.item] || "#")}" target="_blank" rel="noopener noreferrer">${usd(b.proto_qty * b.proto_unit_usd)} · Buy ↗</a>
           </div>
           <div class="part-name">${esc(b.item)}</div>
-          <div class="part-spec" title="${esc(b.specification)}">${esc(b.specification)}</div>
+          <div class="part-spec" title="${esc(b.specification)}">${b.part_number ? `<strong>${esc(b.part_number)}</strong> · ` : ""}${esc(b.specification)}</div>
         </div>
       </div>
     `).join("");
@@ -1752,12 +1752,13 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     `;
 
     document.getElementById("wiring-table").innerHTML = `
-      <thead><tr><th>Component</th><th>Power Rail</th><th>Signal Connection</th><th>Notes</th></tr></thead>
+      <thead><tr><th>Component</th><th>Power Rail</th><th>Pin</th><th>Signal Connection</th><th>Notes</th></tr></thead>
       <tbody>
         ${wRows.map((r) => `
           <tr>
             <td><strong>${esc(r.component)}</strong></td>
             <td>${esc(r.power_rail)}</td>
+            <td style="white-space:nowrap;font-weight:600;">${esc(r.pin || "—")}</td>
             <td>${esc(r.signal_interface)}</td>
             <td style="color:var(--muted);">${esc(r.notes)}</td>
           </tr>
@@ -1945,7 +1946,11 @@ def render_dashboard_html(
         "analysis": analysis,
         "visual_assets": discover_visual_assets(workspace, url_prefix=asset_url_prefix),
         "buy_links": {
-            b.item: build_supplier_url(b.item, b.specification, b.sourcing_channel)
+            b.item: (
+                b.order_url.strip()
+                if b.order_url.strip()
+                else build_supplier_url(b.part_number or b.item, b.specification, b.sourcing_channel)
+            )
             for b in project.bom
         },
         "build_files": {

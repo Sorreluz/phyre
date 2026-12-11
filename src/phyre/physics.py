@@ -7,11 +7,14 @@ from typing import Any
 
 from .models import PhysicalProject
 
-# Patterns to extract dimensional claims from specifications so impossible fits are caught automatically.
+# Patterns to extract dimensional, electrical, and hydraulic claims from specifications.
 _DIM_3D_RE = re.compile(r"(\d{2,4})\s*[xX×]\s*(\d{2,4})\s*[xX×]\s*(\d{2,4})\s*mm")
 _FAN_ARRAY_RE = re.compile(r"(\d+)\s*[xX×]\s*(\d{2,3})\s*mm\b")
-_WATT_RE = re.compile(r"\((\d{2,4})\s*W\)|(\d{2,4})\s*W\b")
+_WATT_RE = re.compile(r"\((\d{1,4}(?:\.\d+)?)\s*W\)|\b(\d{1,4}(?:\.\d+)?)\s*W\b")
 _CFM_RE = re.compile(r"(?:>=|≥)?\s*(\d{2,4})\s*CFM", re.IGNORECASE)
+_LITER_RE = re.compile(r"(\d+(?:\.\d+)?)\s*L\b")
+_GPD_RE = re.compile(r"(\d{2,4})\s*GPD\b", re.IGNORECASE)
+_MIN_FILL_RE = re.compile(r"(?:<=|≤|<)\s*(\d+(?:\.\d+)?)\s*min", re.IGNORECASE)
 
 
 def check_geometry_fit(project: PhysicalProject) -> list[dict[str, Any]]:
@@ -91,27 +94,59 @@ def check_geometry_fit(project: PhysicalProject) -> list[dict[str, Any]]:
 
 
 def check_airflow_and_power(project: PhysicalProject) -> list[dict[str, Any]]:
-    """Sanity-check loaded fan airflow derating and power supply wattage headroom."""
+    """Sanity-check loaded fan airflow derating, total power budget, volume packing, and hydraulic flow."""
     issues: list[dict[str, Any]] = []
 
-    # Check if air-mover BOM item claims open-air CFM and compare against target airflow claims
     total_open_air_cfm = 0.0
     psu_watts = 0.0
+    active_load_watts = 0.0
+    has_electronics = False
+    vessel_liters = 0.0
+    clean_batch_liters = 0.0
+    min_gpd = 0.0
 
     for item in project.bom:
         text = f"{item.item} {item.specification}"
         lower = text.lower()
+        sub = item.subsystem.lower()
+
+        if sub in ("electronics", "air mover", "hydraulics", "fluidics", "sensors", "ui"):
+            has_electronics = True
+
         if "fan" in lower:
             cfm_match = _CFM_RE.search(text)
             if cfm_match:
                 per_fan = float(cfm_match.group(1))
                 total_open_air_cfm += per_fan * max(item.proto_qty, 1)
+
         if any(k in lower for k in ("power supply", "adapter", "psu")):
             for wm in _WATT_RE.finditer(text):
                 val = float(wm.group(1) or wm.group(2))
                 psu_watts = max(psu_watts, val)
+        else:
+            # Sum declared load wattage of active powered components (pumps, valves, fans, heaters, UV)
+            if any(k in lower for k in ("pump", "solenoid", "valve", "fan", "heater", "motor", "uv")):
+                watts = [float(wm.group(1) or wm.group(2)) for wm in _WATT_RE.finditer(text)]
+                if watts:
+                    active_load_watts += max(watts) * max(item.proto_qty, 1)
 
-    # Under dense particulate filter resistance, axial fans typically deliver ~50-65% of open-air CFM
+        # Track water vessel volumes & hydraulic flow ratings
+        if sub in ("vessel", "tank") or any(k in lower for k in ("carafe", "tank", "reservoir", "cassette")):
+            l_matches = [float(m.group(1)) for m in _LITER_RE.finditer(item.item)] or [
+                float(m.group(1)) for m in _LITER_RE.finditer(text)
+            ]
+            if l_matches:
+                vol = max(l_matches) * max(item.proto_qty, 1)
+                vessel_liters += vol
+                if "carafe" in lower or "clean" in lower:
+                    clean_batch_liters = max(clean_batch_liters, max(l_matches))
+
+        gpd_matches = [float(m.group(1)) for m in _GPD_RE.finditer(text)]
+        if gpd_matches:
+            g = min(gpd_matches)
+            min_gpd = g if min_gpd == 0 else min(min_gpd, g)
+
+    # 1. Under dense particulate filter resistance, axial fans deliver ~50-65% of open-air CFM
     if total_open_air_cfm > 0:
         realistic_loaded_max_cfm = round(total_open_air_cfm * 0.65, 1)
         target_blob = " ".join(
@@ -136,9 +171,8 @@ def check_airflow_and_power(project: PhysicalProject) -> list[dict[str, Any]]:
                     }
                 )
 
-    if project.bom and psu_watts == 0 and any(
-        b.subsystem.lower() in ("electronics", "air mover", "hydraulics") for b in project.bom
-    ):
+    # 2. Power supply presence and total electrical load headroom check
+    if project.bom and psu_watts == 0 and has_electronics:
         issues.append(
             {
                 "check": "power_supply",
@@ -147,6 +181,85 @@ def check_airflow_and_power(project: PhysicalProject) -> list[dict[str, Any]]:
                 "message": "No power supply wattage detected in the parts list; specify rated watts to verify headroom.",
             }
         )
+    elif psu_watts > 0 and active_load_watts > 0:
+        total_with_logic = round(active_load_watts + 5.0, 1)
+        if total_with_logic > psu_watts:
+            issues.append(
+                {
+                    "check": "power_budget",
+                    "severity": "ERROR",
+                    "component": "Power Supply",
+                    "message": (
+                        f"Estimated peak load ({total_with_logic:.0f} W including 5 W controller allowance) "
+                        f"exceeds declared power supply rating ({psu_watts:.0f} W)."
+                    ),
+                }
+            )
+        elif total_with_logic > psu_watts * 0.85:
+            issues.append(
+                {
+                    "check": "power_budget",
+                    "severity": "WARNING",
+                    "component": "Power Supply",
+                    "message": (
+                        f"Power supply headroom is tight ({total_with_logic:.0f} W load on {psu_watts:.0f} W supply); "
+                        "keep >= 15% safety margin for motor startup surge."
+                    ),
+                }
+            )
+
+    # 3. Internal vessel volume packing check (catches impossible multi-liter tanks in tiny boxes)
+    if vessel_liters > 0:
+        enc = project.enclosure
+        inner_l = (
+            max(enc.width_mm - 2.0 * enc.wall_mm, 1.0)
+            * max(enc.depth_mm - 2.0 * enc.wall_mm, 1.0)
+            * max(enc.height_mm - 2.0 * enc.wall_mm, 1.0)
+        ) / 1_000_000.0
+        fill_ratio = vessel_liters / inner_l
+        if fill_ratio > 0.72:
+            issues.append(
+                {
+                    "check": "volume_packing",
+                    "severity": "ERROR",
+                    "component": "Vessel Packing",
+                    "message": (
+                        f"Declared water vessels ({vessel_liters:.1f} L) occupy {fill_ratio * 100:.0f}% of total "
+                        f"internal enclosure volume ({inner_l:.1f} L), leaving insufficient room for pump, filters, and electronics."
+                    ),
+                }
+            )
+        elif fill_ratio > 0.55:
+            issues.append(
+                {
+                    "check": "volume_packing",
+                    "severity": "WARNING",
+                    "component": "Vessel Packing",
+                    "message": (
+                        f"Declared water vessels ({vessel_liters:.1f} L) consume {fill_ratio * 100:.0f}% of "
+                        f"internal volume ({inner_l:.1f} L); verify clearance for cartridges and plumbing bends."
+                    ),
+                }
+            )
+
+    # 4. Hydraulic batch fill-time physics check (gallons-per-day membrane flux vs claimed batch fill time)
+    if min_gpd > 0 and clean_batch_liters > 0:
+        liters_per_min = (min_gpd * 3.78541) / 1440.0
+        min_physical_minutes = clean_batch_liters / liters_per_min
+        test_blob = " ".join(t.pass_criteria for t in project.validation_tests)
+        claimed_mins = [float(m.group(1)) for m in _MIN_FILL_RE.finditer(test_blob)]
+        if claimed_mins and min(claimed_mins) < min_physical_minutes * 0.92:
+            issues.append(
+                {
+                    "check": "hydraulic_fill_time",
+                    "severity": "WARNING",
+                    "component": "Hydraulics",
+                    "message": (
+                        f"Claimed fill time (<= {min(claimed_mins):.1f} min for {clean_batch_liters:.1f} L) is faster "
+                        f"than nominal {min_gpd:.0f} GPD membrane flux (~{min_physical_minutes:.1f} min physical minimum)."
+                    ),
+                }
+            )
 
     return issues
 
@@ -174,6 +287,9 @@ def run_physical_sanity_checks(project: PhysicalProject) -> dict[str, Any]:
 
     parts_1k = round(sum(b.mass_prod_1k_usd for b in project.bom), 2)
     landed = estimate_landed_factory_cost(parts_1k) if parts_1k > 0 else None
+    verified_pns = sum(1 for b in project.bom if b.part_number.strip())
+    direct_urls = sum(1 for b in project.bom if b.order_url.strip())
+    total_parts = len(project.bom)
 
     return {
         "passed": len(errors) == 0,
@@ -181,4 +297,10 @@ def run_physical_sanity_checks(project: PhysicalProject) -> dict[str, Any]:
         "warning_count": len(warnings),
         "issues": issues,
         "landed_cost_1k": landed,
+        "sourcing_readiness": {
+            "total_parts": total_parts,
+            "verified_part_numbers": verified_pns,
+            "direct_order_links": direct_urls,
+            "ready_pct": round((verified_pns / total_parts) * 100.0, 1) if total_parts else 0.0,
+        },
     }

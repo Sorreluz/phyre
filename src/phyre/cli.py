@@ -15,8 +15,9 @@ from .generators import compile_project_artifacts
 from .materials import lookup_material
 from .mcp_server import run_stdio_server
 from .osint import build_osint_plan, lookup_fcc_id, lookup_patents_live
-from .pipeline import evaluate_stage_gates, init_workspace, load_project
+from .pipeline import evaluate_stage_gates, init_workspace, load_project, resolve_project_file
 from .prompts import STAGE_PROMPTS, get_prompt_text
+from .retrospective import run_retrospective
 from .setup_agent import (
     apply_mcp_config_to_file,
     build_mcp_server_entry,
@@ -285,6 +286,30 @@ def _cmd_check(args: argparse.Namespace) -> int:
     return 0 if report["passed"] else 1
 
 
+def _cmd_retro(args: argparse.Namespace) -> int:
+    pf = resolve_project_file(args.project_path)
+    project = load_project(pf)
+    report = run_retrospective(
+        project,
+        workspace=pf.parent,
+        learnings_path=args.learnings_file or None,
+        persist_learning=not args.no_save,
+    )
+    if args.json:
+        _print_json(report)
+        return 0
+    print(f"PhyRE Self-Improvement Audit: {project.target_product_name} (domain: {report['domain']})")
+    print(f"  Engine gaps found:   {report['engine_gap_count']}")
+    print(f"  Runs learned from:   {report['runs_completed_total']}")
+    if report["report_md"]:
+        print(f"  Improvement report:  {report['report_md']}")
+    if report["learnings_path"]:
+        print(f"  Local learnings:     {report['learnings_path']}")
+    for g in report["gaps"]:
+        print(f"  [{g['severity']}] {g['id']} ({g['area']}): {g['summary']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="phyre",
@@ -378,6 +403,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_chk.add_argument("--strict", action="store_true", help="Fail if any discovered project.json has incomplete stages")
     p_chk.add_argument("--json", action="store_true", help="Emit JSON output")
     p_chk.set_defaults(func=_cmd_check)
+
+    p_retro = sub.add_parser("retro", help="Run end-of-project self-improvement audit and update anonymized local learnings")
+    p_retro.add_argument("project_path", help="Path to project directory or project.json")
+    p_retro.add_argument("--learnings-file", default="", help="Optional custom path for learnings JSON")
+    p_retro.add_argument("--no-save", action="store_true", help="Audit without updating local learnings store")
+    p_retro.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_retro.set_defaults(func=_cmd_retro)
 
     p_mcp = sub.add_parser("mcp", help="Start the stdio JSON-RPC 2.0 MCP server")
     p_mcp.set_defaults(func=lambda _args: run_stdio_server())

@@ -33,8 +33,9 @@ from .models import (
 )
 from .osint import build_osint_plan, lookup_fcc_id, lookup_patents_live
 from .physics import run_physical_sanity_checks
-from .pipeline import evaluate_stage_gates, init_workspace, load_project, save_project
+from .pipeline import evaluate_stage_gates, init_workspace, load_project, resolve_project_file, save_project
 from .prompts import STAGE_PROMPTS, get_prompt_text
+from .retrospective import run_retrospective
 
 PROTOCOL_VERSION = "2024-11-05"
 
@@ -312,6 +313,8 @@ TOOLS: list[dict[str, Any]] = [
                 "mass_prod_10k_usd": {"type": "number"},
                 "sourcing_channel": {"type": "string"},
                 "notes": {"type": "string"},
+                "part_number": {"type": "string", "description": "Verified manufacturer part number (e.g., 'GST60A24-P1J')"},
+                "order_url": {"type": "string", "description": "Direct distributor product or datasheet URL"},
             },
             "required": ["project_path", "subsystem", "item", "specification", "proto_unit_usd", "mass_prod_1k_usd"],
         },
@@ -398,6 +401,19 @@ TOOLS: list[dict[str, Any]] = [
                     "enum": ["personal", "small_batch", "mass_production"],
                 },
                 "design_language": {"type": "string"},
+            },
+            "required": ["project_path"],
+        },
+    },
+    {
+        "name": "phyre_run_retrospective",
+        "description": "Self-audit PhyRE's own generated CAD, wiring, firmware, physics checks, and sourcing readiness after a product run; persist anonymized engine learnings locally and emit ENGINE_IMPROVEMENTS.md.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "learnings_path": {"type": "string", "description": "Optional override path for local learnings JSON"},
+                "persist_learning": {"type": "boolean", "default": True},
             },
             "required": ["project_path"],
         },
@@ -602,6 +618,8 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             mass_prod_10k_usd=float(args.get("mass_prod_10k_usd", 0.0)),
             sourcing_channel=args.get("sourcing_channel", ""),
             notes=args.get("notes", ""),
+            part_number=args.get("part_number", ""),
+            order_url=args.get("order_url", ""),
         )
         project.bom = [x for x in project.bom if x.item != item.item]
         project.bom.append(item)
@@ -672,6 +690,16 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             },
             "physical_sanity": run_physical_sanity_checks(project),
         }
+
+    if name == "phyre_run_retrospective":
+        pf = resolve_project_file(args["project_path"])
+        project = load_project(pf)
+        return run_retrospective(
+            project,
+            workspace=pf.parent,
+            learnings_path=args.get("learnings_path") or None,
+            persist_learning=bool(args.get("persist_learning", True)),
+        )
 
     raise KeyError(f"Unknown tool: {name}")
 

@@ -186,6 +186,8 @@ class BOMItem:
     mass_prod_10k_usd: float = 0.0
     sourcing_channel: str = ""
     notes: str = ""
+    part_number: str = ""
+    order_url: str = ""
 
     @property
     def proto_total_usd(self) -> float:

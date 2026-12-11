@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from pathlib import Path
 
 from .analysis import run_full_analysis
 from .models import PhysicalProject
 from .pipeline import evaluate_stage_gates
+from .retrospective import load_learned_wiring_hints, run_retrospective
 
 
 def render_dossier_markdown(project: PhysicalProject) -> str:
@@ -233,6 +235,8 @@ def render_bom_csv(project: PhysicalProject) -> str:
             "MassProd_10k_USD",
             "Sourcing_Channel",
             "Notes",
+            "Part_Number",
+            "Order_URL",
         ]
     )
     proto_sum = 0.0
@@ -256,6 +260,8 @@ def render_bom_csv(project: PhysicalProject) -> str:
                 f"{m10k:.2f}",
                 b.sourcing_channel,
                 b.notes,
+                b.part_number,
+                b.order_url,
             ]
         )
     writer.writerow(
@@ -270,22 +276,180 @@ def render_bom_csv(project: PhysicalProject) -> str:
             f"{m10k_sum:.2f}",
             "Excludes NRE / Tooling / Certifications",
             "",
+            "",
+            "",
         ]
     )
     return buf.getvalue()
 
 
+def _detect_cad_features(project: PhysicalProject) -> dict[str, object]:
+    """Infer concrete enclosure geometry features from category and parts list."""
+    blob = f"{project.category} " + " ".join(
+        f"{b.subsystem} {b.item} {b.specification}" for b in project.bom
+    )
+    low = blob.lower()
+    fan_count = 0
+    fan_dia = 0.0
+    for b in project.bom:
+        text = f"{b.item} {b.specification}"
+        if "fan" in text.lower():
+            m = re.search(r"(\d+)\s*[xX×]\s*(\d{2,3})\s*mm\b", text)
+            if m:
+                fan_count = int(m.group(1))
+                fan_dia = float(m.group(2))
+                break
+    has_side_filters = fan_count >= 2 and any(
+        b.proto_qty >= 2 and any(k in f"{b.item} {b.specification}".lower() for k in ("filter", "panel"))
+        for b in project.bom
+    )
+    is_water = fan_count == 0 and any(
+        k in low for k in ("osmosis", "water", "carafe", "pump", "espresso", "coffee", "fluid")
+    )
+    return {
+        "archetype": "air_fan_enclosure" if fan_count >= 2 else ("water_dispenser_enclosure" if is_water else "generic_shell"),
+        "fan_count": fan_count,
+        "fan_dia": fan_dia,
+        "has_side_filters": has_side_filters,
+    }
+
+
 def render_cad_starter_script(project: PhysicalProject) -> str:
-    """Generate a parametric CadQuery starter script matching project enclosure dimensions."""
+    """Generate a feature-driven parametric CadQuery script matching project geometry and parts."""
     enc = project.enclosure
     safe_name = project.project_name.replace("-", "_")
+    feat = _detect_cad_features(project)
+    archetype = str(feat["archetype"])
+    fan_count = int(feat["fan_count"])  # type: ignore[arg-type]
+    fan_dia = float(feat["fan_dia"])  # type: ignore[arg-type]
+    has_side_filters = bool(feat["has_side_filters"])
+
+    if archetype == "air_fan_enclosure":
+        rows = 1
+        for r in range(1, int(fan_count**0.5) + 1):
+            if fan_count % r == 0:
+                rows = r
+        cols = max(1, fan_count // rows)
+        feature_code = f'''    # Archetype: air_fan_enclosure ({fan_count}x {fan_dia:.0f} mm fans, opposing side intake bays)
+    # 1. Top fan-array mounting plate with {fan_count} circular openings ({rows}x{cols} grid)
+    top_plate = cq.Workplane("XY").workplane(offset=e.height_mm - e.wall_mm).box(
+        e.width_mm, e.depth_mm, e.wall_mm, centered=(True, True, False)
+    )
+    fan_pts = []
+    for r in range({rows}):
+        for c in range({cols}):
+            fx = -({cols} - 1) * {fan_dia:.1f} / 2.0 + c * {fan_dia:.1f}
+            fy = -({rows} - 1) * {fan_dia:.1f} / 2.0 + r * {fan_dia:.1f}
+            fan_pts.append((fx, fy))
+    top_plate = (
+        top_plate.faces(">Z")
+        .workplane()
+        .pushPoints(fan_pts)
+        .hole({max(fan_dia * 0.92, 40.0):.1f})
+    )
+    shell = shell.union(top_plate)
+
+    # 2. Opposing left and right filter intake cutouts with perimeter gasket flanges
+    if {has_side_filters!r}:
+        bay_d = max(40.0, e.depth_mm - 64.0)
+        bay_h = max(60.0, e.height_mm - 72.0)
+        intake_cut = (
+            cq.Workplane("YZ")
+            .workplane(offset=-e.width_mm / 2.0 - 2.0)
+            .center(0.0, e.height_mm / 2.0)
+            .rect(bay_d, bay_h)
+            .extrude(e.width_mm + 4.0)
+        )
+        shell = shell.cut(intake_cut)
+
+    # 3. Control bezel cutout along top-front lip
+    bezel_cut = (
+        cq.Workplane("XY")
+        .workplane(offset=e.height_mm - e.wall_mm - 1.0)
+        .center(0.0, -e.depth_mm / 2.0 + 22.0)
+        .rect(min(110.0, e.width_mm * 0.35), 22.0)
+        .extrude(e.wall_mm + 3.0)
+    )
+    shell = shell.cut(bezel_cut)'''
+    elif archetype == "water_dispenser_enclosure":
+        feature_code = '''    # Archetype: water_dispenser_enclosure (front carafe alcove, rear tank bay, side filter door)
+    alcove_d = e.depth_mm * 0.34
+    alcove_h = e.height_mm * 0.72
+    rear_tank_d = e.depth_mm * 0.27
+    base_deck_h = 28.0
+
+    # 1. Carve front open dispense alcove for free-standing borosilicate carafe and drip tray
+    alcove_cut = (
+        cq.Workplane("XY")
+        .workplane(offset=base_deck_h)
+        .center(0.0, -e.depth_mm / 2.0 + alcove_d / 2.0)
+        .box(e.width_mm - 2.0 * e.wall_mm, alcove_d + 2.0, alcove_h, centered=(True, True, False))
+    )
+    shell = shell.cut(alcove_cut)
+
+    # 2. Carve rear removable dual-chamber water cassette bay
+    rear_bay_cut = (
+        cq.Workplane("XY")
+        .workplane(offset=base_deck_h)
+        .center(0.0, e.depth_mm / 2.0 - rear_tank_d / 2.0)
+        .box(e.width_mm - 12.0, rear_tank_d + 2.0, e.height_mm - base_deck_h + 2.0, centered=(True, True, False))
+    )
+    shell = shell.cut(rear_bay_cut)
+
+    # 3. Side magnetic service door opening for vertical 1812 membrane and inline cartridges
+    tower_d = max(60.0, e.depth_mm - alcove_d - rear_tank_d - 16.0)
+    tower_y = -e.depth_mm / 2.0 + alcove_d + tower_d / 2.0
+    service_cut = (
+        cq.Workplane("YZ")
+        .workplane(offset=e.width_mm / 2.0 - e.wall_mm - 2.0)
+        .center(tower_y, base_deck_h + (e.height_mm - base_deck_h - 48.0) / 2.0)
+        .rect(tower_d, max(80.0, e.height_mm - base_deck_h - 68.0))
+        .extrude(e.wall_mm + 4.0)
+    )
+    shell = shell.cut(service_cut)
+
+    # 4. Overhead stainless spout hole and front-top display / rotary dial cutouts
+    spout_hole = (
+        cq.Workplane("XZ")
+        .workplane(offset=-e.depth_mm / 2.0 + alcove_d - 2.0)
+        .center(0.0, base_deck_h + alcove_h - 18.0)
+        .circle(9.0)
+        .extrude(e.wall_mm + 8.0)
+    )
+    dial_hole = (
+        cq.Workplane("XZ")
+        .workplane(offset=-e.depth_mm / 2.0 - 2.0)
+        .center(e.width_mm / 2.0 - 34.0, e.height_mm - 38.0)
+        .circle(13.0)
+        .extrude(e.wall_mm + 6.0)
+    )
+    shell = shell.cut(spout_hole).cut(dial_hole)'''
+    else:
+        feature_code = '''    # Archetype: generic_shell (top control bezel opening and rear power entry slot)
+    bezel_cut = (
+        cq.Workplane("XY")
+        .workplane(offset=e.height_mm - e.wall_mm - 1.0)
+        .center(0.0, -e.depth_mm / 2.0 + 30.0)
+        .rect(min(100.0, e.width_mm * 0.4), 24.0)
+        .extrude(e.wall_mm + 3.0)
+    )
+    power_slot = (
+        cq.Workplane("XZ")
+        .workplane(offset=e.depth_mm / 2.0 - e.wall_mm - 2.0)
+        .center(0.0, 26.0)
+        .circle(7.5)
+        .extrude(e.wall_mm + 6.0)
+    )
+    shell = shell.cut(bezel_cut).cut(power_slot)'''
+
     return f'''"""
-{project.target_product_name} — Parametric CadQuery Enclosure Starter
+{project.target_product_name} — Parametric CadQuery Enclosure ({archetype})
 Generated automatically by PhyRE (PHYsical Reverse Engineering Engine).
 
 Envelope: {enc.width_mm:.1f} mm (W) x {enc.depth_mm:.1f} mm (D) x {enc.height_mm:.1f} mm (H)
 Wall thickness: {enc.wall_mm:.1f} mm
-Notes: {enc.notes or "Clean-room parametric envelope starter."}
+Build goal: {project.build_goal}
+Notes: {enc.notes or "Clean-room parametric envelope."}
 
 Usage:
     pip install cadquery
@@ -310,13 +474,15 @@ def build_chassis(e: Envelope = Envelope()):
         cq.Workplane("XY")
         .box(e.width_mm, e.depth_mm, e.height_mm, centered=(True, True, False))
         .edges("|Z")
-        .fillet(10.0)
+        .fillet(min(10.0, e.width_mm * 0.04))
     )
     shell = outer.faces(">Z").shell(-e.wall_mm)
 
-    # Bottom acoustic mounting bosses (4 corners)
-    boss_dx = e.width_mm / 2.0 - 22.0
-    boss_dy = e.depth_mm / 2.0 - 22.0
+{feature_code}
+
+    # Internal acoustic / controller mounting bosses (4 corners)
+    boss_dx = max(12.0, e.width_mm / 2.0 - 22.0)
+    boss_dy = max(12.0, e.depth_mm / 2.0 - 22.0)
     bosses = (
         cq.Workplane("XY")
         .workplane(offset=e.wall_mm)
@@ -333,13 +499,20 @@ if __name__ == "__main__":
     import cadquery as cq
 
     cq.exporters.export(model, "{safe_name}_enclosure.step")
-    print("Exported {safe_name}_enclosure.step")
+    cq.exporters.export(model, "{safe_name}_enclosure.stl")
+    print("Exported {safe_name}_enclosure.step and {safe_name}_enclosure.stl")
 '''
 
 
 def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
-    """Build structured bench-prototype wiring rows from electronic, sensor, and actuator parts."""
+    """Build deterministic pin-mapped bench-prototype wiring rows from BOM parts."""
     rows: list[dict[str, str]] = []
+    learned_hints = load_learned_wiring_hints()
+    actuator_pins = [12, 13, 14, 15, 25, 26]
+    sensor_pins = [34, 35, 32, 33, 27, 16]
+    act_idx = 0
+    sen_idx = 0
+
     for b in project.bom:
         sub = b.subsystem.lower()
         text = f"{b.item} {b.specification}".lower()
@@ -347,24 +520,61 @@ def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
             k in text for k in ("sensor", "led", "uv", "motor", "fan", "pump", "valve", "solenoid", "heater", "switch")
         ):
             continue
-        if any(k in text for k in ("adapter", "power supply", "psu")):
-            rail, sig = "Main Direct-Current Input", "Power Input to Main Bus and Voltage Regulator"
-        elif any(k in text for k in ("fan", "pump", "solenoid", "valve", "uv")):
-            rail, sig = "Main Direct-Current Bus (12V/24V)", "Transistor Switch / Speed Control Pin + Speed or Current Sense"
-        elif any(k in text for k in ("oled", "display", "rotary", "encoder")):
-            rail, sig = "3.3-Volt Logic Rail", "Two-Wire Serial Bus + Push-Button Input"
-        elif any(k in text for k in ("sensor", "probe", "load cell", "flow", "pressure")):
-            rail, sig = "3.3-Volt or 5-Volt Regulated", "Serial, Analog, or Digital Sensor Input"
-        elif any(k in text for k in ("esp32", "mcu", "controller", "pcb", "pcba")):
-            rail, sig = "3.3-Volt Regulated", "Central Microcontroller Board"
+
+        # Order matters: classify power supply and central controller BEFORE actuators
+        # (so e.g. "Controller + 24V Pump/Solenoid Driver Board" stays Central Microcontroller Board).
+        if any(k in text for k in ("adapter", "power supply", "psu", "power brick")):
+            rail = "Main Direct-Current Input"
+            pin = "VIN / GND"
+            sig = "Power Input to Main Bus and Voltage Regulator (VIN / GND)"
+            role = "power"
+        elif any(k in text for k in ("esp32", "mcu", "controller", "microcontroller", "pcba", "main board", "driver board")):
+            rail = "3.3-Volt Regulated"
+            pin = "MCU Core"
+            sig = "Central Microcontroller Board (3.3V / 5V / GND)"
+            role = "controller"
+        elif any(k in text for k in ("fan", "pump", "solenoid", "valve", "uv", "heater", "motor")):
+            gpio = actuator_pins[act_idx % len(actuator_pins)]
+            act_idx += 1
+            rail = "Main Direct-Current Bus (12V/24V)"
+            pin = f"GPIO {gpio}"
+            sig = f"{pin} MOSFET / Speed Control Gate + Return Ground"
+            role = "actuator"
+        elif any(k in text for k in ("oled", "display", "screen", "rotary", "encoder", "dial", "button")):
+            rail = "3.3-Volt Logic Rail"
+            pin = "GPIO 21/22 (I2C) + GPIO 18/19/5"
+            sig = f"Display {pin} (Two-Wire Bus + Dial Push Switch)"
+            role = "ui"
+        elif any(k in text for k in ("sensor", "probe", "tds", "pm2.5", "voc", "optical", "float", "load cell", "flow", "pressure", "temp")):
+            gpio = sensor_pins[sen_idx % len(sensor_pins)]
+            sen_idx += 1
+            rail = "3.3-Volt or 5-Volt Regulated"
+            pin = f"GPIO {gpio}"
+            sig = f"{pin} Sensor / Safety Input (Analog, Digital, or Serial)"
+            role = "sensor"
         else:
-            rail, sig = "Check Part Sheet", "Verify Pinout on Component Sheet"
+            matched_hint = next((hint for kw, hint in learned_hints.items() if kw in text), None)
+            if matched_hint:
+                gpio = sensor_pins[sen_idx % len(sensor_pins)]
+                sen_idx += 1
+                rail = matched_hint.get("power_rail", "3.3-Volt Regulated")
+                pin = f"GPIO {gpio}"
+                sig = f"{pin} {matched_hint.get('signal_interface', 'Learned Peripheral Pin')}"
+                role = matched_hint.get("role", "sensor")
+            else:
+                rail = "Check Part Sheet"
+                pin = "TBD"
+                sig = "Verify Pinout on Component Sheet"
+                role = "other"
+
         rows.append(
             {
                 "component": b.item,
                 "subsystem": b.subsystem,
                 "power_rail": rail,
+                "pin": pin,
                 "signal_interface": sig,
+                "role": role,
                 "notes": b.specification,
             }
         )
@@ -372,99 +582,199 @@ def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
 
 
 def render_wiring_guide_csv(project: PhysicalProject) -> str:
-    """Generate a starter bench-prototype wiring table from electronic, sensor, and actuator parts."""
+    """Generate a pin-mapped starter bench-prototype wiring table."""
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(
-        ["Component", "Subsystem", "Power_Rail", "Signal_Interface", "Prototype_Notes"]
+        ["Component", "Subsystem", "Power_Rail", "Pin", "Signal_Interface", "Prototype_Notes"]
     )
     for r in build_wiring_rows(project):
         writer.writerow(
-            [r["component"], r["subsystem"], r["power_rail"], r["signal_interface"], r["notes"]]
+            [r["component"], r["subsystem"], r["power_rail"], r["pin"], r["signal_interface"], r["notes"]]
         )
     return buf.getvalue()
 
 
+def _sanitize_cpp_ident(raw: str, prefix: str = "PIN") -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", raw.upper()).strip("_")
+    if not cleaned:
+        cleaned = "ITEM"
+    if cleaned[0].isdigit():
+        cleaned = f"{prefix}_{cleaned}"
+    return cleaned[:28]
+
+
 def render_firmware_starter_cpp(project: PhysicalProject) -> str:
-    """Generate a clean starter C++ / Arduino embedded control skeleton matching Stage 5 logic."""
-    states = project.firmware_state_machine or [
+    """Generate a pin-mapped C++ / Arduino control sketch matching Stage 5 states and BOM actuators."""
+    wiring = build_wiring_rows(project)
+    raw_states = project.firmware_state_machine or [
         "IDLE: All actuators disabled; poll safety sensors continuously.",
         "ACTIVE: Run closed-loop control while monitoring fault thresholds.",
         "FAULT_LOCKOUT: Cut actuator power rail immediately on anomaly.",
     ]
-    state_comments = "\n".join(f" * {i + 1}. {s}" for i, s in enumerate(states))
+
+    # Parse actual state enum identifiers from the project's declared firmware state machine
+    state_entries: list[tuple[str, str]] = []
+    seen_states: set[str] = set()
+    for line in raw_states:
+        head = line.split(":", 1)[0].strip()
+        ident = _sanitize_cpp_ident(head, prefix="STATE")
+        if ident not in seen_states:
+            seen_states.add(ident)
+            state_entries.append((ident, line.strip()))
+    if "IDLE" not in seen_states:
+        state_entries.insert(0, ("IDLE", "IDLE: All actuators off; await start input."))
+        seen_states.add("IDLE")
+    if not any("FAULT" in s or "LOCKOUT" in s for s in seen_states):
+        state_entries.append(("FAULT_LOCKOUT", "FAULT_LOCKOUT: Cut all actuators immediately on safety trigger."))
+
+    fault_state = next((s for s, _ in state_entries if "FAULT" in s or "LOCKOUT" in s), "FAULT_LOCKOUT")
+    run_state = next((s for s, _ in state_entries if s not in ("IDLE", fault_state)), "IDLE")
+    flush_state = next((s for s, _ in state_entries if "FLUSH" in s), None)
+
+    # Build deterministic pin constants directly from the project's wiring map
+    pin_lines: list[str] = []
+    actuator_consts: list[tuple[str, str]] = []
+    sensor_consts: list[tuple[str, str]] = []
+    used_names: set[str] = set()
+
+    for r in wiring:
+        pin_match = re.search(r"GPIO\s+(\d+)", r.get("pin", ""))
+        if r["role"] == "actuator" and pin_match:
+            base = f"PIN_{_sanitize_cpp_ident(r['component'].split('(')[0], 'ACT')}"
+            name = base if base not in used_names else f"{base}_{pin_match.group(1)}"
+            used_names.add(name)
+            pin_lines.append(f"constexpr int {name} = {pin_match.group(1)};  // {r['component']}")
+            actuator_consts.append((name, r["component"].lower()))
+        elif r["role"] == "sensor" and pin_match:
+            base = f"PIN_{_sanitize_cpp_ident(r['component'].split('(')[0], 'SEN')}"
+            name = base if base not in used_names else f"{base}_{pin_match.group(1)}"
+            used_names.add(name)
+            pin_lines.append(f"constexpr int {name} = {pin_match.group(1)};  // {r['component']}")
+            sensor_consts.append((name, r["component"].lower()))
+
+    if not actuator_consts:
+        pin_lines.append("constexpr int PIN_PRIMARY_ACTUATOR = 12;  // Main motor / actuator MOSFET gate")
+        actuator_consts.append(("PIN_PRIMARY_ACTUATOR", "actuator"))
+    if not sensor_consts:
+        pin_lines.append("constexpr int PIN_SAFETY_SENSOR = 34;  // Safety / fault interlock input")
+        sensor_consts.append(("PIN_SAFETY_SENSOR", "safety"))
+
+    pin_lines.append("constexpr int PIN_USER_DIAL_BTN = 5;   // Start / mode push button on rotary dial")
+    pin_lines.append("constexpr int PIN_I2C_SDA       = 21;  // Display / sensor two-wire data")
+    pin_lines.append("constexpr int PIN_I2C_SCL       = 22;  // Display / sensor two-wire clock")
+
+    state_comments = "\n".join(f" * {i + 1}. {desc}" for i, (_, desc) in enumerate(state_entries))
+    enum_body = ",\n".join(f"  {ident}" for ident, _ in state_entries)
+    pin_block = "\n".join(pin_lines)
+    disable_body = "\n".join(f"  analogWrite({name}, 0);\n  digitalWrite({name}, LOW);" for name, _ in actuator_consts)
+    setup_pins = "\n".join(
+        [f"  pinMode({name}, OUTPUT);" for name, _ in actuator_consts]
+        + [f"  pinMode({name}, INPUT_PULLUP);" for name, _ in sensor_consts]
+        + ["  pinMode(PIN_USER_DIAL_BTN, INPUT_PULLUP);"]
+    )
+    safety_expr = " || ".join(f"(digitalRead({name}) == LOW)" for name, _ in sensor_consts[:2])
+
+    primary_act = next((n for n, lbl in actuator_consts if "flush" not in lbl and "solenoid" not in lbl), actuator_consts[0][0])
+    flush_act = next((n for n, lbl in actuator_consts if "flush" in lbl or "solenoid" in lbl or "valve" in lbl), None)
+
+    case_blocks: list[str] = []
+    for ident, desc in state_entries:
+        if ident == "IDLE":
+            case_blocks.append(
+                f"    case SystemState::IDLE:\n"
+                f"      // {desc}\n"
+                f"      disableAllActuators();\n"
+                f"      if (digitalRead(PIN_USER_DIAL_BTN) == LOW) {{\n"
+                f"        stateEnteredMs = millis();\n"
+                f"        currentState = SystemState::{run_state};\n"
+                f"        delay(200);\n"
+                f"      }}\n"
+                f"      break;"
+            )
+        elif ident == fault_state:
+            case_blocks.append(
+                f"    case SystemState::{ident}:\n"
+                f"      // {desc}\n"
+                f"      disableAllActuators();\n"
+                f"      Serial.println(\"{ident}: Check sensors/vessel and power-cycle to reset.\");\n"
+                f"      delay(1000);\n"
+                f"      break;"
+            )
+        elif flush_state and ident == flush_state:
+            valve_line = f"      digitalWrite({flush_act}, HIGH);\n" if flush_act else ""
+            case_blocks.append(
+                f"    case SystemState::{ident}:\n"
+                f"      // {desc}\n"
+                f"      analogWrite({primary_act}, 140);\n"
+                f"{valve_line}"
+                f"      if (millis() - stateEnteredMs >= 15000UL) {{\n"
+                f"        disableAllActuators();\n"
+                f"        currentState = SystemState::IDLE;\n"
+                f"      }}\n"
+                f"      break;"
+            )
+        else:
+            next_after_run = flush_state or "IDLE"
+            case_blocks.append(
+                f"    case SystemState::{ident}:\n"
+                f"      // {desc}\n"
+                f"      analogWrite({primary_act}, 180);\n"
+                f"      if (digitalRead(PIN_USER_DIAL_BTN) == LOW) {{\n"
+                f"        stateEnteredMs = millis();\n"
+                f"        currentState = SystemState::{next_after_run};\n"
+                f"        delay(200);\n"
+                f"      }}\n"
+                f"      break;"
+            )
+
+    cases_cpp = "\n\n".join(case_blocks)
     return f"""/*
- * {project.target_product_name} — Starter Embedded Control Sketch (C++ / Arduino)
- * Generated by PhyRE as a benchtop prototype starting point.
+ * {project.target_product_name} — Pin-Mapped Embedded Control Sketch (C++ / Arduino)
+ * Generated automatically by PhyRE from Stage 5 states and Stage 6 wiring map.
  *
  * Control State Sequence:
 {state_comments}
  *
  * IMPORTANT: Verify pin assignments, voltage levels, and hardware safety cutoffs
- * before energizing motors, heaters, or fluid valves.
+ * before energizing motors, pumps, heaters, or valves.
  */
 
 #include <Arduino.h>
 
 enum class SystemState {{
-  IDLE,
-  ACTIVE,
-  FAULT_LOCKOUT
+{enum_body}
 }};
 
-constexpr int PIN_ACTUATOR_CONTROL = 4;   // Pulse-width speed or transistor gate pin
-constexpr int PIN_SAFETY_SENSOR    = 5;   // Leak, stall, or over-temperature fault input
-constexpr int PIN_USER_BUTTON      = 6;   // Start / mode toggle input
+{pin_block}
 
 SystemState currentState = SystemState::IDLE;
+unsigned long stateEnteredMs = 0;
 
 void disableAllActuators() {{
-  analogWrite(PIN_ACTUATOR_CONTROL, 0);
+{disable_body}
 }}
 
 bool safetyFaultDetected() {{
-  // Replace with actual leak strip, rotor stall, pressure, or thermal threshold check
-  return digitalRead(PIN_SAFETY_SENSOR) == LOW;
+  // Replace with calibrated sensor threshold checks before bench energization
+  return {safety_expr};
 }}
 
 void setup() {{
   Serial.begin(115200);
-  pinMode(PIN_ACTUATOR_CONTROL, OUTPUT);
-  pinMode(PIN_SAFETY_SENSOR, INPUT_PULLUP);
-  pinMode(PIN_USER_BUTTON, INPUT_PULLUP);
+{setup_pins}
   disableAllActuators();
-  Serial.println("{project.target_product_name} prototype controller initialized.");
+  Serial.println("{project.target_product_name} controller initialized.");
 }}
 
 void loop() {{
   if (safetyFaultDetected()) {{
     disableAllActuators();
-    currentState = SystemState::FAULT_LOCKOUT;
+    currentState = SystemState::{fault_state};
   }}
 
   switch (currentState) {{
-    case SystemState::IDLE:
-      disableAllActuators();
-      if (digitalRead(PIN_USER_BUTTON) == LOW) {{
-        currentState = SystemState::ACTIVE;
-        delay(200);
-      }}
-      break;
-
-    case SystemState::ACTIVE:
-      // Ramp actuator smoothly; replace 160 with sensor-driven closed-loop duty cycle
-      analogWrite(PIN_ACTUATOR_CONTROL, 160);
-      if (digitalRead(PIN_USER_BUTTON) == LOW) {{
-        currentState = SystemState::IDLE;
-        delay(200);
-      }}
-      break;
-
-    case SystemState::FAULT_LOCKOUT:
-      disableAllActuators();
-      Serial.println("FAULT_LOCKOUT: Inspect sensors and power-cycle to reset.");
-      delay(1000);
-      break;
+{cases_cpp}
   }}
 }}
 """
@@ -474,7 +784,7 @@ def compile_project_artifacts(
     project: PhysicalProject,
     output_dir: str | Path,
 ) -> dict[str, str]:
-    """Write compiled Dossier Markdown, BOM CSV, CadQuery starter, wiring guide, firmware starter, and HTML brief."""
+    """Write compiled Dossier Markdown, BOM CSV, CadQuery starter, wiring guide, firmware starter, HTML manual, and self-improvement audit."""
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -493,6 +803,7 @@ def compile_project_artifacts(
     wiring_path.write_text(render_wiring_guide_csv(project), encoding="utf-8")
     firmware_path.write_text(render_firmware_starter_cpp(project), encoding="utf-8")
     export_dashboard_html(project, dashboard_path)
+    retro = run_retrospective(project, workspace=out, persist_learning=False)
 
     return {
         "dossier_md": str(dossier_path),
@@ -501,4 +812,5 @@ def compile_project_artifacts(
         "wiring_guide_csv": str(wiring_path),
         "firmware_starter_cpp": str(firmware_path),
         "dashboard_html": str(dashboard_path),
+        "engine_improvements_md": str(retro["report_md"]),
     }

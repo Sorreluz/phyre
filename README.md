@@ -77,7 +77,10 @@ PYTHONPATH=src python3 -m phyre check ../my-workspace --strict
 # 5. Compile DOSSIER.md, bom_should_cost.csv, wiring_guide.csv, firmware_starter.cpp, cad_starter.py, and dashboard.html
 PYTHONPATH=src python3 -m phyre compile ../my-workspace
 
-# 6. Open the visual Build Manual in the browser (single project or multi-project directory)
+# 6. Run end-of-project self-improvement audit (persists anonymized local learnings and writes ENGINE_IMPROVEMENTS.md)
+PYTHONPATH=src python3 -m phyre retro ../my-workspace
+
+# 7. Open the visual Build Manual in the browser (single project or multi-project directory)
 PYTHONPATH=src python3 -m phyre ui ../my-workspace
 ```
 
@@ -113,11 +116,11 @@ Every workspace compiles to a self-contained, zero-dependency visual **Build Man
 
 ## MCP tools (`phyre mcp`)
 
-PhyRE exposes **21 tools** and **3 prompts** (`full_7_stage_category_re`, `stage_3_first_principles`, `stage_4_chestertons_fence`) over stdio JSON-RPC 2.0:
+PhyRE exposes **22 tools** and **3 prompts** (`full_7_stage_category_re`, `stage_3_first_principles`, `stage_4_chestertons_fence`) over stdio JSON-RPC 2.0:
 
 | Stage | Tools |
 | :--- | :--- |
-| **Init & Status** | `phyre_init_project`, `phyre_project_status`, `phyre_check_compliance` |
+| **Init & Status** | `phyre_init_project`, `phyre_project_status`, `phyre_check_compliance`, `phyre_run_retrospective` |
 | **1. Public Research** | `phyre_generate_osint_plan`, `phyre_lookup_patents`, `phyre_lookup_fcc`, `phyre_record_product`, `phyre_record_failure_mode` |
 | **2. Matrix & Patents** | `phyre_record_subsystem`, `phyre_record_patent` |
 | **3. First Principles** | `phyre_lookup_materials`, `phyre_set_materials_and_physics`, `phyre_calculate_idiot_index`, `phyre_record_first_principles` |
