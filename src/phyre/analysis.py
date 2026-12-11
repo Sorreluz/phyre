@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from .models import (
+    BUILD_GOAL_PROFILES,
     BOMItem,
     PhysicalProject,
     RawMaterialItem,
     RedTeamBucket,
     RedTeamVerdict,
+    normalize_build_goal,
 )
 from .physics import run_physical_sanity_checks
 
@@ -233,9 +235,33 @@ def run_full_analysis(project: PhysicalProject) -> dict[str, Any]:
     anchor_retail = anchor.retail_price_usd if anchor else project.target_retail_usd
     anchor_consumable = anchor.annual_consumable_usd if anchor else 0.0
 
+    bom_econ = analyze_bom_economics(project.bom, project.target_retail_usd)
+    sanity = run_physical_sanity_checks(project)
+    goal = normalize_build_goal(project.build_goal)
+    profile = BUILD_GOAL_PROFILES[goal]
+    landed_1k = (
+        sanity["landed_cost_1k"]["estimated_landed_1k_usd"]
+        if sanity.get("landed_cost_1k")
+        else bom_econ["mass_prod_1k_unit_usd"]
+    )
+    cost_lookup = {
+        "prototype_1_unit_usd": bom_econ["prototype_1_unit_usd"],
+        "estimated_landed_1k_usd": landed_1k,
+        "mass_prod_10k_unit_usd": bom_econ["mass_prod_10k_unit_usd"],
+    }
+
     return {
         "project": project.project_name,
         "target_product": project.target_product_name,
+        "build_goal": {
+            "goal": goal,
+            "label": profile["label"],
+            "fabrication_path": profile["fabrication_path"],
+            "parts_strategy": profile["parts_strategy"],
+            "primary_cost_label": profile["primary_cost_label"],
+            "primary_cost_usd": cost_lookup[profile["primary_cost_key"]],
+            "design_language": project.design_language,
+        },
         "idiot_index": calculate_idiot_index(
             market_retail_usd=anchor_retail,
             raw_materials=project.raw_materials,
@@ -244,6 +270,6 @@ def run_full_analysis(project: PhysicalProject) -> dict[str, Any]:
         ),
         "patent_fto": analyze_patent_fto(project),
         "chestertons_fence_red_team": analyze_red_team_chestertons_fence(project),
-        "bom_economics": analyze_bom_economics(project.bom, project.target_retail_usd),
-        "physical_sanity": run_physical_sanity_checks(project),
+        "bom_economics": bom_econ,
+        "physical_sanity": sanity,
     }

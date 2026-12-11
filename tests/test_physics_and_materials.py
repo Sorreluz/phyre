@@ -141,6 +141,55 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             self.assertIn("mcmaster.com", build_supplier_url("Gasket", "EPDM", "McMaster-Carr"))
             self.assertIn("sendcutsend.com", build_supplier_url("Frame", "1mm", "SendCutSend"))
 
+    def test_build_goal_modes_tailor_analysis_and_manual(self) -> None:
+        from phyre.analysis import run_full_analysis
+
+        with tempfile.TemporaryDirectory() as tmp:
+            # Invalid build goal raises ValueError
+            with self.assertRaises(ValueError):
+                init_workspace(category="air cleaner", directory=tmp, build_goal="invalid_mode")
+
+            # Verify personal, small_batch, and mass_production primary cost & labels
+            for goal, expected_label, expected_cost_label in (
+                ("personal", "Personal build (1 unit)", "Prototype parts"),
+                ("small_batch", "Small batch (100–1,000 units)", "Estimated landed at 1,000"),
+                ("mass_production", "Factory scale (10,000+ units)", "Factory parts at 10,000"),
+            ):
+                proj = make_synthetic_complete_project()
+                proj.build_goal = goal
+                proj.design_language = "Matte warm-stone folded aluminum with charcoal louvers"
+                rep = run_full_analysis(proj)
+                self.assertEqual(rep["build_goal"]["goal"], goal)
+                self.assertEqual(rep["build_goal"]["label"], expected_label)
+                self.assertEqual(rep["build_goal"]["primary_cost_label"], expected_cost_label)
+                self.assertGreater(rep["build_goal"]["primary_cost_usd"], 0)
+                html_out = render_dashboard_html(proj)
+                self.assertIn(expected_label, html_out)
+                self.assertIn("Matte warm-stone folded aluminum", html_out)
+
+            # Verify MCP init + enclosure update round-trip for build_goal
+            mcp_dir = Path(tmp) / "mcp_goal_test"
+            init_res = dispatch_tool(
+                "phyre_init_project",
+                {
+                    "category": "desk fan",
+                    "directory": str(mcp_dir),
+                    "build_goal": "personal",
+                    "design_language": "Brushed aluminum desktop cube",
+                },
+            )
+            self.assertEqual(init_res["build_goal"], "personal")
+            upd_res = dispatch_tool(
+                "phyre_set_enclosure_and_firmware",
+                {
+                    "project_path": str(mcp_dir),
+                    "build_goal": "mass_production",
+                    "design_language": "Sculpted matte ABS shell",
+                },
+            )
+            self.assertEqual(upd_res["build_goal"], "mass_production")
+            self.assertEqual(upd_res["design_language"], "Sculpted matte ABS shell")
+
 
 if __name__ == "__main__":
     unittest.main()

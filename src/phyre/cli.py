@@ -36,11 +36,16 @@ def _cmd_init(args: argparse.Namespace) -> int:
         anchor_product=args.anchor or "",
         target_product_name=args.name or "",
         target_retail_usd=args.target_retail,
+        build_goal=args.goal,
+        design_language=args.design or "",
     )
     print(f"Initialized PhyRE 7-stage workspace: {pf}")
     print(f"  Category:       {project.category}")
+    print(f"  Build goal:     {project.build_goal}")
     print(f"  Anchor product: {project.anchor_product or '(category-wide)'}")
     print(f"  Target spec:    {project.target_product_name}")
+    if project.design_language:
+        print(f"  Design style:   {project.design_language}")
     print(f"\nNext: run `phyre plan \"{project.category}\" --anchor \"{project.anchor_product}\"` or connect via `phyre mcp`.")
     return 0
 
@@ -294,6 +299,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--anchor", default="", help="Optional anchor product name")
     p_init.add_argument("--name", default="", help="Clean-room target product name")
     p_init.add_argument("--target-retail", type=float, default=0.0, help="Target retail price (USD)")
+    p_init.add_argument(
+        "--goal",
+        default="small_batch",
+        choices=["personal", "small_batch", "mass_production"],
+        help="Target manufacturing objective (personal, small_batch, or mass_production)",
+    )
+    p_init.add_argument("--design", default="", help="Optional industrial design & material direction")
     p_init.set_defaults(func=_cmd_init)
 
     p_status = sub.add_parser("status", help="Inspect 7-stage progress and mandatory FTO / Red-Team gates")

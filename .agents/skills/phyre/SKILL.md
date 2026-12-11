@@ -15,6 +15,12 @@ Use this skill when the user wants to analyze a physical product or product cate
 
 Always initialize a workspace **outside** the PhyRE repository (`phyre_init_project`) and persist structured data through PhyRE MCP tools.
 
+### Build Goal & Industrial Design Direction (Set at Start)
+Before selecting parts or enclosure geometry, set `build_goal` and `design_language` in `phyre_init_project` (or update via `phyre_set_enclosure_and_firmware`) based on what the user wants to achieve:
+- `personal` (1 unit on a desk): standard off-the-shelf parts, zero factory molds, folded sheet metal / three-dimensional printing / wood, lowest upfront cost.
+- `small_batch` (100–1,000 units): studio-grade industrial design with low-tooling fabrication (powder-coated bent aluminum, machined accents, custom circuit board), strong direct-sales margin, easy repair.
+- `mass_production` (10,000+ units): sculpted injection-molded enclosures, custom-tooled internal parts, full safety certifications, and lowest unit cost.
+
 ### Stage 1: OSINT Collection
 1. Call `phyre_generate_osint_plan` for the category (domain-aware: `water`, `air`, `thermal`, `electronics`, `general`).
 2. Identify 5–8 reference systems representing distinct architectures.

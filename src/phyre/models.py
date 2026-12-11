@@ -8,6 +8,46 @@ from enum import Enum
 from typing import Any
 
 
+class BuildGoal(str, Enum):
+    PERSONAL = "personal"                 # Single desk prototype: off-the-shelf parts, zero molds
+    SMALL_BATCH = "small_batch"           # 100-1,000 units: low-tooling metal/machining, strong direct margin
+    MASS_PRODUCTION = "mass_production"   # 10,000+ units: custom molded shells, factory tooling, lowest unit cost
+
+
+BUILD_GOAL_PROFILES: dict[str, dict[str, str]] = {
+    BuildGoal.PERSONAL.value: {
+        "label": "Personal build (1 unit)",
+        "fabrication_path": "Zero-mold fabrication: laser-cut/bent sheet metal, three-dimensional printing, or wood.",
+        "parts_strategy": "Standard off-the-shelf components available in single quantities.",
+        "primary_cost_key": "prototype_1_unit_usd",
+        "primary_cost_label": "Prototype parts",
+    },
+    BuildGoal.SMALL_BATCH.value: {
+        "label": "Small batch (100–1,000 units)",
+        "fabrication_path": "Low-tooling industrial design: powder-coated bent aluminum, machined accents, custom circuit board.",
+        "parts_strategy": "Commercial off-the-shelf core modules plus small-run custom circuit board and sheet-metal panels.",
+        "primary_cost_key": "estimated_landed_1k_usd",
+        "primary_cost_label": "Estimated landed at 1,000",
+    },
+    BuildGoal.MASS_PRODUCTION.value: {
+        "label": "Factory scale (10,000+ units)",
+        "fabrication_path": "Sculpted injection-molded enclosures, custom factory tooling, and full safety certifications.",
+        "parts_strategy": "Custom-tooled internal ducts, high-volume factory motors/electronics, lowest unit cost.",
+        "primary_cost_key": "mass_prod_10k_unit_usd",
+        "primary_cost_label": "Factory parts at 10,000",
+    },
+}
+
+
+def normalize_build_goal(value: str | None) -> str:
+    """Validate and normalize a build goal string, defaulting to small_batch."""
+    cleaned = (value or BuildGoal.SMALL_BATCH.value).strip().lower().replace("-", "_").replace(" ", "_")
+    valid = {g.value for g in BuildGoal}
+    if cleaned not in valid:
+        raise ValueError(f"Unsupported build_goal '{value}'. Expected one of: {', '.join(sorted(valid))}")
+    return cleaned
+
+
 class Confidence(str, Enum):
     VERIFIED = "VERIFIED"
     INFERRED = "INFERRED"
@@ -177,6 +217,8 @@ class PhysicalProject:
     anchor_product: str = ""
     target_product_name: str = ""
     target_retail_usd: float = 0.0
+    build_goal: str = BuildGoal.SMALL_BATCH.value
+    design_language: str = ""
     created_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -233,6 +275,8 @@ class PhysicalProject:
             anchor_product=data.get("anchor_product", ""),
             target_product_name=data.get("target_product_name", ""),
             target_retail_usd=float(data.get("target_retail_usd", 0.0)),
+            build_goal=normalize_build_goal(data.get("build_goal")),
+            design_language=data.get("design_language", ""),
             created_at=data.get(
                 "created_at", datetime.now(timezone.utc).isoformat()
             ),

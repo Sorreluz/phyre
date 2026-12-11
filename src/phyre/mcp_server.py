@@ -50,6 +50,13 @@ TOOLS: list[dict[str, Any]] = [
                 "anchor_product": {"type": "string", "description": "Optional flagship product to anchor the deep OSINT teardown"},
                 "target_product_name": {"type": "string", "description": "Clean-room synthesized product name (e.g., 'OpenRO-1')"},
                 "target_retail_usd": {"type": "number", "description": "Target retail price in USD"},
+                "build_goal": {
+                    "type": "string",
+                    "enum": ["personal", "small_batch", "mass_production"],
+                    "default": "small_batch",
+                    "description": "Manufacturing objective: personal (1 desk build, zero molds), small_batch (100-1,000 units), or mass_production (10,000+ units)",
+                },
+                "design_language": {"type": "string", "description": "Optional industrial design & material finish direction"},
             },
             "required": ["category", "directory"],
         },
@@ -386,6 +393,11 @@ TOOLS: list[dict[str, Any]] = [
                 "wall_mm": {"type": "number", "default": 3.2},
                 "notes": {"type": "string"},
                 "firmware_state_machine": {"type": "array", "items": {"type": "string"}},
+                "build_goal": {
+                    "type": "string",
+                    "enum": ["personal", "small_batch", "mass_production"],
+                },
+                "design_language": {"type": "string"},
             },
             "required": ["project_path"],
         },
@@ -401,10 +413,13 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             anchor_product=args.get("anchor_product", ""),
             target_product_name=args.get("target_product_name", ""),
             target_retail_usd=float(args.get("target_retail_usd", 0.0)),
+            build_goal=args.get("build_goal", "small_batch"),
+            design_language=args.get("design_language", ""),
         )
         return {
             "project_file": str(pf),
             "project_name": project.project_name,
+            "build_goal": project.build_goal,
             "osint_plan": build_osint_plan(project.category, project.anchor_product),
         }
 
@@ -640,8 +655,16 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             )
         if "firmware_state_machine" in args:
             project.firmware_state_machine = list(args["firmware_state_machine"])
+        if "build_goal" in args:
+            from .models import normalize_build_goal
+
+            project.build_goal = normalize_build_goal(args["build_goal"])
+        if "design_language" in args:
+            project.design_language = str(args["design_language"]).strip()
         save_project(project, args["project_path"])
         return {
+            "build_goal": project.build_goal,
+            "design_language": project.design_language,
             "enclosure": {
                 "width_mm": project.enclosure.width_mm,
                 "depth_mm": project.enclosure.depth_mm,

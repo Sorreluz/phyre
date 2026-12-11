@@ -985,21 +985,24 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 
     const physOk = ps.passed && ps.warning_count === 0;
     const ftoOk = (fto.blockers || []).length === 0;
+    const goalInfo = A.build_goal || { label: "Small batch (100–1,000 units)", primary_cost_label: "Prototype parts", primary_cost_usd: bom.prototype_1_unit_usd, fabrication_path: "", design_language: "" };
     document.getElementById("trust-row").innerHTML = `
+      <span class="pill">${esc(goalInfo.label)}</span>
       <span class="pill ${physOk ? "pill-green" : ps.passed ? "pill-amber" : "pill-red"}">
         <span class="dot"></span>${physOk ? "Fit & physics verified" : ps.passed ? ps.warning_count + " physics warning" : ps.error_count + " fit error"}
       </span>
       <span class="pill ${ftoOk ? "pill-green" : "pill-red"}">
         <span class="dot"></span>${ftoOk ? "Patents clear" : fto.blockers.length + " patent blocker"}
       </span>
-      <span class="pill">Prototype parts: ${usd(bom.prototype_1_unit_usd)}</span>
+      <span class="pill">${esc(goalInfo.primary_cost_label)}: ${usd(goalInfo.primary_cost_usd)}</span>
     `;
 
     // Show industrial design studio render at top when generated
     if (ASSETS.concept_render) {
       const heroBox = document.getElementById("hero-showcase");
       document.getElementById("hero-render-img").src = ASSETS.concept_render;
-      document.getElementById("hero-caption-left").textContent = `${targetName} · Industrial design concept`;
+      document.getElementById("hero-caption-left").textContent =
+        goalInfo.design_language || `${targetName} · ${goalInfo.fabrication_path || "Industrial design concept"}`;
       document.getElementById("hero-caption-right").textContent = `${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm`;
       heroBox.classList.add("show");
     }
