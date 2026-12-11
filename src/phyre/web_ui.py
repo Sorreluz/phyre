@@ -1231,7 +1231,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       `Outer frame: ${{enc.width_mm}} mm wide × ${{enc.depth_mm}} mm deep × ${{enc.height_mm}} mm tall (${{enc.wall_mm}} mm wall).`;
 
     const fanItem = (P.bom || []).find((b) => /fan/i.test(b.item + " " + b.specification));
-    const fanCountMatch = fanItem ? (fanItem.item + " " + fanItem.specification).match(/(\\d+)\\s*[xX×]\\s*(\\d{2,3})\\s*mm/) : null;
+    const fanCountMatch = fanItem ? (fanItem.item + " " + fanItem.specification).match(/(\\d+)\\s*[xX×]\\s*(\\d{{2,3}})\\s*mm/) : null;
     const fanCount = fanCountMatch ? Number(fanCountMatch[1]) : 0;
     const fanDia = fanCountMatch ? Number(fanCountMatch[2]) : 0;
     const hasSidePanels = (P.bom || []).some((b) => b.proto_qty >= 2 && /filter|panel/i.test(b.item + " " + b.specification));
