@@ -1,6 +1,6 @@
 """PhyRE: Open-Source 7-Stage OSINT Physical Reverse Engineering & Synthesis Engine."""
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 from .models import (
     BOMItem,

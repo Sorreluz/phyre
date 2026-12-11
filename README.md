@@ -81,14 +81,18 @@ PYTHONPATH=src python3 -m phyre compile ./my-workspace
 PYTHONPATH=src python3 -m phyre ui ./my-workspace
 ```
 
-## MCP Server (`phyre mcp`)
+## MCP Server & Agent Plugins (`phyre setup` / `phyre mcp`)
 
-PhyRE includes a stdio JSON-RPC 2.0 Model Context Protocol (MCP) server exposing **18 tools** (covering all 7 stages + compliance) and **3 structured prompts** (`full_7_stage_category_re`, `stage_3_first_principles`, `stage_4_chestertons_fence`).
+PhyRE includes a stdio JSON-RPC 2.0 Model Context Protocol (MCP) server exposing **18 tools** (covering all 7 stages + compliance), **3 structured prompts**, and native agent packaging (`.agents/skills/phyre/SKILL.md`, `mcp.json`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`, `AGENTS.md`).
 
-Print client configuration JSON:
+Preview detected coding-agent configurations (dry-run by default), then apply with automatic `.bak` backup:
 
 ```bash
-PYTHONPATH=src python3 -m phyre setup-agent
+# Preview detected agent configs (Antigravity, Claude Code, Cursor)
+PYTHONPATH=src python3 -m phyre setup
+
+# Register PhyRE MCP automatically (creates timestamped .bak backup first)
+PYTHONPATH=src python3 -m phyre setup --apply
 ```
 
 | Tool | Stage | Function |
@@ -119,15 +123,14 @@ PYTHONPATH=src python3 -m unittest discover -s tests -v
 PYTHONPATH=src python3 -m phyre check . --strict
 ```
 
-## Contributing & Roadmap
+## Contributing, Security & Legal
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Guidelines for contributing connectors, analyzers, exporters, and tests
 - [ROADMAP.md](ROADMAP.md) — Planned milestones
+- [CHANGELOG.md](CHANGELOG.md) — Release history
+- [DISCLAIMER.md](DISCLAIMER.md) — Clean-room scope, safety, and non-legal-advice notice
+- [SECURITY.md](SECURITY.md) — Vulnerability and compliance reporting
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Community standards
-
-## Legal Notice
-
-PhyRE is intended for clean-room engineering using publicly available data. Automated patent FTO checks are technical screening aids and do not constitute legal advice. Obtain formal patent counsel review before commercial manufacturing or sale.
 
 ## License
 

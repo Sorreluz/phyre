@@ -16,6 +16,11 @@ from .mcp_server import run_stdio_server
 from .osint import build_osint_plan, lookup_fcc_id, lookup_patents_live
 from .pipeline import evaluate_stage_gates, init_workspace, load_project
 from .prompts import STAGE_PROMPTS, get_prompt_text
+from .setup_agent import (
+    apply_mcp_config_to_file,
+    build_mcp_server_entry,
+    detect_agent_configs,
+)
 from .web_ui import export_dashboard_html, serve_dashboard
 
 
@@ -160,18 +165,59 @@ def _cmd_prompt(args: argparse.Namespace) -> int:
 
 
 def _cmd_setup_agent(args: argparse.Namespace) -> int:
-    repo_src = str((Path(__file__).resolve().parents[1]))
-    config = {
-        "mcpServers": {
-            "phyre": {
-                "command": sys.executable,
-                "args": ["-m", "phyre", "mcp"],
-                "env": {"PYTHONPATH": repo_src},
-            }
-        }
-    }
+    config = {"mcpServers": {"phyre": build_mcp_server_entry()}}
     print(f"# Add this MCP server entry to your {args.client} MCP configuration:\n")
     _print_json(config)
+    return 0
+
+
+def _cmd_setup(args: argparse.Namespace) -> int:
+    if args.target_file:
+        result = apply_mcp_config_to_file(args.target_file, apply=args.apply)
+        if args.json:
+            _print_json(result)
+            return 0
+        print(f"Target: {result['path']} ({result['mode']})")
+        if result["backup_path"]:
+            print(f"Backup: {result['backup_path']}")
+        if result["mode"] == "dry_run":
+            print("Dry-run only. Re-run with --apply to write changes with automatic .bak backup.\n")
+            _print_json(result["entry"])
+        return 0
+
+    detected = detect_agent_configs()
+    targets = [
+        d for d in detected if (args.client == "all" or d["client"] == args.client)
+    ]
+    applicable = [d for d in targets if d["exists"] or d["parent_exists"]]
+    results = [apply_mcp_config_to_file(d["path"], apply=args.apply) for d in applicable]
+
+    payload = {
+        "detected": detected,
+        "actions": results,
+        "fallback_entry": {"mcpServers": {"phyre": build_mcp_server_entry()}},
+    }
+    if args.json:
+        _print_json(payload)
+        return 0
+
+    print("PhyRE Agent Setup:")
+    for d in detected:
+        state = "found" if d["exists"] else ("dir present" if d["parent_exists"] else "not installed")
+        print(f"  - {d['client']:12s} {state:13s} ({d['path']})")
+
+    if not results:
+        print("\nNo installed agent config directories detected. Manual MCP entry:\n")
+        _print_json(payload["fallback_entry"])
+        return 0
+
+    print()
+    for r in results:
+        print(f"  [{r['mode']}] {r['path']}")
+        if r["backup_path"]:
+            print(f"           backup: {r['backup_path']}")
+    if not args.apply:
+        print("\nDry-run only. Pass --apply to write MCP config (creates timestamped .bak backups).")
     return 0
 
 
@@ -268,7 +314,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_pr.add_argument("--proposal", default="")
     p_pr.set_defaults(func=_cmd_prompt)
 
-    p_setup = sub.add_parser("setup-agent", help="Print MCP config JSON for Antigravity, Claude Code, Cursor, or Codex")
+    p_setup_new = sub.add_parser("setup", help="Auto-detect and configure PhyRE MCP in installed coding agents (dry-run by default)")
+    p_setup_new.add_argument("--client", default="all", choices=["all", "antigravity", "claude-code", "cursor"], help="Target agent client")
+    p_setup_new.add_argument("--target-file", default="", help="Explicit JSON config file path")
+    p_setup_new.add_argument("--apply", action="store_true", help="Write changes (creates timestamped .bak backup)")
+    p_setup_new.add_argument("--json", action="store_true")
+    p_setup_new.set_defaults(func=_cmd_setup)
+
+    p_setup = sub.add_parser("setup-agent", help="Print raw MCP config JSON for manual setup")
     p_setup.add_argument("--client", default="Antigravity / Claude Code / Cursor", help="Target AI coding client")
     p_setup.set_defaults(func=_cmd_setup_agent)
 

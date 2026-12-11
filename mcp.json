@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "phyre": {
+      "command": "python3",
+      "args": ["-m", "phyre", "mcp"],
+      "env": {
+        "PYTHONPATH": "src"
+      }
+    }
+  }
+}
