@@ -226,6 +226,22 @@ def audit_engine_gaps(project: PhysicalProject, workspace: Path | None = None) -
                     "proposed_fix": "Generate a studio concept render and exploded assembly illustration matching the verified dimensions.",
                 }
             )
+        if project.assembly_modules:
+            mod_imgs = assets.get("modules") or {}
+            missing_mod_imgs = [
+                m.module_id for m in project.assembly_modules if m.module_id.upper() not in mod_imgs
+            ]
+            if missing_mod_imgs:
+                gaps.append(
+                    {
+                        "id": "missing_module_illustrations",
+                        "area": "workspace/renders",
+                        "severity": "MEDIUM",
+                        "summary": f"{len(missing_mod_imgs)} assembly module(s) lack IKEA-style technical line-art illustrations.",
+                        "evidence": ", ".join(f"renders/module_{mid}.jpg" for mid in missing_mod_imgs),
+                        "proposed_fix": "Generate crisp black-and-white IKEA-style line-art illustrations (with motion arrows, zoom callouts, and red-X warnings) for every assembly module.",
+                    }
+                )
 
     return {
         "timestamp": datetime.now(timezone.utc).isoformat(),

@@ -9,6 +9,7 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 from .analysis import run_full_analysis
 from .models import PhysicalProject
@@ -48,13 +49,14 @@ _ALLOWED_ASSET_MIME: dict[str, str] = {
 }
 
 
-def discover_visual_assets(workspace: Path | None, url_prefix: str = "") -> dict[str, str]:
-    """Discover optional agent-generated studio renders and 3D meshes in a project workspace."""
+def discover_visual_assets(workspace: Path | None, url_prefix: str = "") -> dict[str, Any]:
+    """Discover optional agent-generated studio renders, IKEA module illustrations, and 3D meshes."""
     if not workspace or not workspace.exists():
         return {}
     base = workspace.resolve()
-    assets: dict[str, str] = {}
+    assets: dict[str, Any] = {}
     search_dirs = [base / "renders", base]
+    img_exts = (".png", ".jpg", ".jpeg", ".webp", ".svg")
 
     def _find(stems: tuple[str, ...], exts: tuple[str, ...]) -> str | None:
         for d in search_dirs:
@@ -77,6 +79,30 @@ def discover_visual_assets(workspace: Path | None, url_prefix: str = "") -> dict
         assets["exploded_render"] = exploded
     if stl:
         assets["stl_mesh"] = stl
+
+    # Auto-discover per-module IKEA illustrations (renders/module_M1.jpg, module_FINAL.png, etc.)
+    # and per-step illustrations (renders/step_M1_1.png, etc.)
+    modules_map: dict[str, str] = {}
+    steps_map: dict[str, str] = {}
+    for d in search_dirs:
+        if not d.is_dir():
+            continue
+        for f in sorted(d.iterdir()):
+            if not f.is_file() or f.suffix.lower() not in img_exts:
+                continue
+            stem_low = f.stem.lower()
+            rel = f.relative_to(base).as_posix()
+            if stem_low.startswith("module_"):
+                mod_key = f.stem[len("module_"):].upper()
+                modules_map.setdefault(mod_key, f"{url_prefix}{rel}")
+            elif stem_low.startswith("step_"):
+                step_key = f.stem[len("step_"):].upper()
+                steps_map.setdefault(step_key, f"{url_prefix}{rel}")
+
+    if modules_map:
+        assets["modules"] = modules_map
+    if steps_map:
+        assets["steps"] = steps_map
     return assets
 
 
@@ -835,13 +861,67 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       color: var(--muted);
       margin-right: 4px;
     }
+    .mod-illustration-frame {
+      margin-bottom: 16px;
+      background: #ffffff;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      overflow: hidden;
+    }
+    .mod-illustration-frame img {
+      display: block;
+      width: 100%;
+      max-height: 460px;
+      object-fit: contain;
+      margin: 0 auto;
+      background: #ffffff;
+    }
+    .step-illustration-img {
+      display: block;
+      width: 100%;
+      max-height: 220px;
+      object-fit: contain;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      margin: 2px 0;
+    }
     .ikea-panels-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
     }
     @media (max-width: 700px) {
-      .ikea-panels-grid { grid-template-columns: 1fr; }
+      .mod-illustration-frame {
+      margin-bottom: 16px;
+      background: #ffffff;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      overflow: hidden;
+    }
+    .mod-illustration-frame img {
+      display: block;
+      width: 100%;
+      max-height: 460px;
+      object-fit: contain;
+      margin: 0 auto;
+      background: #ffffff;
+    }
+    .step-illustration-img {
+      display: block;
+      width: 100%;
+      max-height: 220px;
+      object-fit: contain;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      margin: 2px 0;
+    }
+    .ikea-panels-grid { grid-template-columns: 1fr; }
     }
     .ikea-step-panel {
       border: 1.4px solid var(--border);
@@ -1326,12 +1406,56 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       `;
 
+      const modAssets = ASSETS.modules || {};
+      const stepAssets = ASSETS.steps || {};
+      const codeToItem = new Map();
+      bomItems.forEach((b) => {
+        const c = assignedCode.get(b.item);
+        if (c) codeToItem.set(c.toUpperCase(), b);
+      });
+
+      const buildFallbackModuleSvg = (m) => {
+        const tokens = (m.input_modules && m.input_modules.length ? m.input_modules : (m.parts_used || [])).slice(0, 5);
+        if (!tokens.length) return "";
+        const boxes = tokens.map((tok, i) => {
+          const code = tok.split(/\s+/)[0].toUpperCase();
+          const b = codeToItem.get(code);
+          const x = 22 + i * 116;
+          return `
+            <rect x="${x}" y="22" width="96" height="68" rx="8" fill="#ffffff" stroke="#18181b" stroke-width="1.5"/>
+            <text x="${x + 48}" y="48" text-anchor="middle" font-size="12" font-weight="800" fill="#18181b">${esc(tok)}</text>
+            <text x="${x + 48}" y="68" text-anchor="middle" font-size="9" fill="#71717a">${esc(b ? clip(b.item, 14) : "Subassembly")}</text>
+            ${i < tokens.length - 1 ? `<text x="${x + 106}" y="60" text-anchor="middle" font-size="14" font-weight="700" fill="#71717a">+</text>` : ""}
+          `;
+        }).join("");
+        const arrowX = 22 + tokens.length * 116;
+        const totalW = arrowX + 190;
+        return `
+          <div class="mod-illustration-frame">
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} 112" width="100%" style="max-width:780px;display:block;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif;">
+              ${boxes}
+              <path d="M${arrowX - 6} 56h30M${arrowX + 18} 50l8 6-8 6" fill="none" stroke="#18181b" stroke-width="2"/>
+              <rect x="${arrowX + 34}" y="18" width="144" height="76" rx="10" fill="#18181b"/>
+              <text x="${arrowX + 106}" y="48" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">[${esc(m.module_id)}]</text>
+              <text x="${arrowX + 106}" y="68" text-anchor="middle" font-size="9.5" fill="#d4d4d8">${esc(clip(m.outcome_label, 20))}</text>
+            </svg>
+          </div>
+        `;
+      };
+
       const modsHtml = mods.map((m) => {
+        const modImgUrl = modAssets[String(m.module_id || "").toUpperCase()];
+        const visualHtml = modImgUrl
+          ? `<div class="mod-illustration-frame"><img src="${esc(modImgUrl)}" alt="IKEA assembly illustration for ${esc(m.module_id)} ${esc(m.title)}" /></div>`
+          : buildFallbackModuleSvg(m);
         const trayChips = [
           ...(m.input_modules || []).map((im) => `<span class="mod-id-pill" style="height:22px;font-size:0.72rem;">${esc(im)}</span>`),
           ...(m.parts_used || []).map((pc) => `<span class="part-code-tag">${esc(pc)}</span>`),
         ].join("");
-        const stepsHtml = (m.steps || []).map((st) => `
+        const stepsHtml = (m.steps || []).map((st) => {
+          const stKey = `${String(m.module_id || "").toUpperCase()}_${st.step_number}`;
+          const stImgUrl = stepAssets[stKey];
+          return `
           <div class="ikea-step-panel">
             <div class="ikea-panel-head">
               <div style="display:flex;align-items:center;gap:9px;">
@@ -1340,12 +1464,14 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
               </div>
               <div>${(st.parts_used || []).map((pc) => `<span class="part-code-tag">${esc(pc)}</span>`).join("")}</div>
             </div>
+            ${stImgUrl ? `<img class="step-illustration-img" src="${esc(stImgUrl)}" alt="Step ${st.step_number} illustration" />` : ""}
             <p class="ikea-panel-action">${esc(st.action)}</p>
-            ${st.zoom_detail ? `<div class="zoom-callout"><strong>Close-up detail:</strong> ${esc(st.zoom_detail)}</div>` : ""}
+            ${st.zoom_detail ? `<div class="zoom-callout"><strong>Close-up:</strong> ${esc(st.zoom_detail)}</div>` : ""}
             ${st.dont_do ? `<div class="dont-callout">✕ Do not: ${esc(st.dont_do)}</div>` : ""}
             ${st.check_before_next ? `<div class="check-callout">✓ Check: ${esc(st.check_before_next)}</div>` : ""}
           </div>
-        `).join("");
+        `;
+        }).join("");
 
         return `
           <section class="manual-page" id="mod-${esc(m.module_id)}">
@@ -1359,6 +1485,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
               </div>
             </div>
             ${trayChips ? `<div class="mod-parts-tray"><span class="mod-tray-label">${m.is_final_integration ? "Modules & parts for final assembly" : "Grab these pieces"}</span>${trayChips}</div>` : ""}
+            ${visualHtml}
             <div class="ikea-panels-grid">${stepsHtml}</div>
             <div class="mod-outcome-bar">
               <span>✓ Completed subassembly: ${esc(m.outcome_label)}</span>

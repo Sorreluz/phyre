@@ -328,10 +328,13 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             self.assertEqual(mod_res["recorded_module"], "M1")
             reloaded = load_project(ws)
             self.assertEqual(len(reloaded.assembly_modules), 1)
-            html_out = render_dashboard_html(reloaded)
+            (ws / "renders").mkdir(exist_ok=True)
+            (ws / "renders" / "module_M1.png").write_bytes(b"png-ikea-m1")
+            html_out = render_dashboard_html(reloaded, workspace=ws)
             self.assertIn("Buy off-the-shelf", html_out)
             self.assertIn("Fabricate from project files", html_out)
             self.assertIn("Base Pump Deck", html_out)
+            self.assertIn("renders/module_M1.png", html_out)
             self.assertIn("Do not over-tighten bolts rigid against metal.", html_out)
 
 
