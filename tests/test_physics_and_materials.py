@@ -111,8 +111,10 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             self.assertTrue(Path(artifacts["firmware_starter_cpp"]).is_file())
             self.assertIn("enum class SystemState", Path(artifacts["firmware_starter_cpp"]).read_text(encoding="utf-8"))
             dash_html = Path(artifacts["dashboard_html"]).read_text(encoding="utf-8")
-            self.assertIn("Prototype build files", dash_html)
-            self.assertIn("Pin-by-Pin Wiring Guide", dash_html)
+            self.assertIn("Step-by-Step Prototype Build Guide", dash_html)
+            self.assertIn("Download Full Prototype Pack", dash_html)
+            self.assertIn('id="viewer-3d"', dash_html)
+            self.assertIn('id="wiring-svg-container"', dash_html)
             self.assertIn("firmware_starter.cpp", dash_html)
             self.assertIn("cad_starter.py", dash_html)
 

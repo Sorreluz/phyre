@@ -399,6 +399,120 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       cursor: pointer;
     }}
     .copy-btn:hover {{ border-color: var(--ink); color: var(--ink); }}
+
+    /* IKEA-style visual build guide */
+    .action-bar {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 22px;
+    }}
+    .btn-primary {{
+      background: var(--ink);
+      color: #ffffff;
+      border: 1px solid var(--ink);
+      border-radius: 8px;
+      padding: 9px 15px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+    .btn-primary:hover {{ opacity: 0.88; }}
+    .btn-secondary {{
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+    }}
+    .btn-secondary:hover {{ border-color: var(--ink); }}
+    .ikea-step {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 22px;
+      margin-bottom: 14px;
+    }}
+    .ikea-step-head {{
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }}
+    .step-circle {{
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: var(--ink);
+      color: #ffffff;
+      font-size: 0.84rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }}
+    .step-heading {{
+      font-size: 1rem;
+      font-weight: 650;
+      margin: 0;
+    }}
+    .step-sub {{
+      font-size: 0.84rem;
+      color: var(--muted);
+      margin: 2px 0 0;
+    }}
+    .canvas-wrap {{
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      position: relative;
+      text-align: center;
+    }}
+    canvas#viewer-3d {{
+      width: 100%;
+      max-width: 680px;
+      height: 310px;
+      cursor: grab;
+      display: block;
+      margin: 0 auto;
+    }}
+    canvas#viewer-3d:active {{ cursor: grabbing; }}
+    .viewer-hint {{
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 6px;
+    }}
+    .wiring-svg-wrap {{
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      overflow-x: auto;
+      margin-bottom: 14px;
+    }}
+    .checklist-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+    }}
+    .checklist-box {{
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 0.84rem;
+    }}
+    .checklist-box ul {{
+      margin: 6px 0 0;
+      padding-left: 16px;
+      color: var(--ink-2);
+    }}
+    .checklist-box li {{ margin-bottom: 4px; }}
     .unknown-list {{
       margin: 0;
       padding-left: 18px;
@@ -432,7 +546,8 @@ def render_dashboard_html(project: PhysicalProject) -> str:
         <a href="#failures">Failure Modes</a>
         <a href="#evaluation">First Principles</a>
         <a href="#patents">Patents</a>
-        <a href="#economics">Economics</a>
+        <a href="#economics">Cost</a>
+        <a href="#build-guide">Build Guide</a>
       </nav>
     </div>
   </header>
@@ -517,26 +632,6 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       </details>
 
       <details>
-        <summary><span>Prototype build files (wiring guide, controller code &amp; 3D geometry)</span></summary>
-        <div class="details-body">
-          <div class="col-label" style="margin-bottom:8px;">Pin-by-Pin Wiring Guide</div>
-          <div class="table-wrap"><table id="wiring-table"></table></div>
-
-          <div class="code-head">
-            <div class="col-label" style="margin:0;">Starter Microcontroller Code (firmware_starter.cpp)</div>
-            <button class="copy-btn" type="button" data-copy="firmware-code">Copy code</button>
-          </div>
-          <pre class="diagram" id="firmware-code"></pre>
-
-          <div class="code-head">
-            <div class="col-label" style="margin:0;">Starter 3D Enclosure Script (cad_starter.py)</div>
-            <button class="copy-btn" type="button" data-copy="cad-code">Copy script</button>
-          </div>
-          <pre class="diagram" id="cad-code"></pre>
-        </div>
-      </details>
-
-      <details>
         <summary><span>Unverified parameters &amp; bench test protocol</span></summary>
         <div class="details-body">
           <div class="col-label" style="margin-bottom:8px;">Parameters Requiring Physical Measurement</div>
@@ -545,6 +640,82 @@ def render_dashboard_html(project: PhysicalProject) -> str:
           <div class="table-wrap"><table id="validation-table"></table></div>
         </div>
       </details>
+    </section>
+
+    <section id="build-guide">
+      <h2>Step-by-Step Prototype Build Guide</h2>
+      <p class="section-desc">Visual assembly directions, interactive 3D frame, wiring diagram, and one-click prototype files.</p>
+
+      <div class="action-bar">
+        <button class="btn-primary" type="button" id="dl-all-btn">Download Full Prototype Pack</button>
+        <button class="btn-secondary" type="button" id="dl-firmware-btn">Download Controller Program</button>
+        <button class="btn-secondary" type="button" id="dl-cad-btn">Download 3D Frame Script</button>
+        <button class="btn-secondary" type="button" id="dl-bom-btn">Download Shopping List</button>
+      </div>
+
+      <div class="ikea-step">
+        <div class="ikea-step-head">
+          <span class="step-circle">1</span>
+          <div>
+            <h3 class="step-heading">Gather &amp; lay out prototype parts</h3>
+            <p class="step-sub" id="step1-sub"></p>
+          </div>
+        </div>
+        <div class="checklist-grid" id="parts-checklist"></div>
+      </div>
+
+      <div class="ikea-step">
+        <div class="ikea-step-head">
+          <span class="step-circle">2</span>
+          <div>
+            <h3 class="step-heading">Cut &amp; assemble the outer frame (Interactive 3D Preview)</h3>
+            <p class="step-sub" id="step2-sub"></p>
+          </div>
+        </div>
+        <div class="canvas-wrap">
+          <canvas id="viewer-3d" width="680" height="310"></canvas>
+          <div class="viewer-hint">Drag horizontally or vertically to rotate the 3D frame · Exact outer dimensions shown in millimeters</div>
+        </div>
+      </div>
+
+      <div class="ikea-step">
+        <div class="ikea-step-head">
+          <span class="step-circle">3</span>
+          <div>
+            <h3 class="step-heading">Connect power, controller, sensors &amp; moving parts</h3>
+            <p class="step-sub">Solid lines show power rails; dashed lines show control and sensor signals.</p>
+          </div>
+        </div>
+        <div class="wiring-svg-wrap" id="wiring-svg-container"></div>
+        <div class="table-wrap"><table id="wiring-table"></table></div>
+      </div>
+
+      <div class="ikea-step">
+        <div class="ikea-step-head">
+          <span class="step-circle">4</span>
+          <div>
+            <h3 class="step-heading">Upload controller program &amp; run safety checks</h3>
+            <p class="step-sub">Plug the microcontroller board into your computer, upload the starter program, and verify each bench test before continuous operation.</p>
+          </div>
+        </div>
+        <ol class="unknown-list" id="firmware-steps-list" style="margin-bottom:14px;"></ol>
+        <details style="margin-top:8px;">
+          <summary><span>Inspect raw starter files (controller code &amp; 3D script)</span></summary>
+          <div class="details-body">
+            <div class="code-head">
+              <div class="col-label" style="margin:0;">Starter Microcontroller Code (firmware_starter.cpp)</div>
+              <button class="copy-btn" type="button" data-copy="firmware-code">Copy code</button>
+            </div>
+            <pre class="diagram" id="firmware-code"></pre>
+
+            <div class="code-head">
+              <div class="col-label" style="margin:0;">Starter 3D Enclosure Script (cad_starter.py)</div>
+              <button class="copy-btn" type="button" data-copy="cad-code">Copy script</button>
+            </div>
+            <pre class="diagram" id="cad-code"></pre>
+          </div>
+        </details>
+      </div>
     </section>
   </main>
 
@@ -782,10 +953,235 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     document.getElementById("bom-search").addEventListener("input", (e) => renderBom(e.target.value));
 
     const BF = DATA.build_files || {{ wiring_rows: [], firmware_cpp: "", cad_python: "" }};
+
+    // One-click file download helpers
+    const triggerDownload = (filename, content, mime = "text/plain;charset=utf-8") => {{
+      const blob = new Blob([content], {{ type: mime }});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }};
+    const buildShoppingCsv = () => {{
+      const header = "Subsystem,Component,Specification,Quantity,Prototype_Unit_USD,Supplier";
+      const rows = (P.bom || []).map((b) =>
+        [b.subsystem, b.item, b.specification, b.proto_qty, b.proto_unit_usd, b.sourcing_channel]
+          .map((v) => '"' + String(v ?? "").replace(/"/g, '""') + '"')
+          .join(",")
+      );
+      return [header, ...rows].join("\\n") + "\\n";
+    }};
+    const slug = (P.project_name || "prototype").replace(/[^a-z0-9_-]/gi, "_");
+    document.getElementById("dl-firmware-btn").addEventListener("click", () =>
+      triggerDownload(`${{slug}}_controller.ino`, BF.firmware_cpp || "")
+    );
+    document.getElementById("dl-cad-btn").addEventListener("click", () =>
+      triggerDownload(`${{slug}}_enclosure_3d.py`, BF.cad_python || "")
+    );
+    document.getElementById("dl-bom-btn").addEventListener("click", () =>
+      triggerDownload(`${{slug}}_shopping_list.csv`, buildShoppingCsv(), "text/csv;charset=utf-8")
+    );
+    document.getElementById("dl-all-btn").addEventListener("click", () => {{
+      triggerDownload(`${{slug}}_shopping_list.csv`, buildShoppingCsv(), "text/csv;charset=utf-8");
+      setTimeout(() => triggerDownload(`${{slug}}_controller.ino`, BF.firmware_cpp || ""), 200);
+      setTimeout(() => triggerDownload(`${{slug}}_enclosure_3d.py`, BF.cad_python || ""), 400);
+    }});
+
+    // Step 1: Grouped IKEA parts layout
+    document.getElementById("step1-sub").textContent =
+      `${{(P.bom || []).length}} components · Estimated single-prototype shopping total: ${{usd(bom.prototype_1_unit_usd)}}.`;
+    const grouped = {{}};
+    (P.bom || []).forEach((b) => {{
+      (grouped[b.subsystem] = grouped[b.subsystem] || []).push(b);
+    }});
+    document.getElementById("parts-checklist").innerHTML = Object.entries(grouped).map(([sub, items]) => `
+      <div class="checklist-box">
+        <div class="col-label">${{esc(sub)}}</div>
+        <ul>${{items.map((it) => `<li><strong>${{it.proto_qty}}×</strong> ${{esc(it.item)}}</li>`).join("")}}</ul>
+      </div>
+    `).join("");
+
+    // Step 2: Interactive IKEA-style 3D wireframe + features renderer (zero external deps!)
+    const enc = P.enclosure || {{ width_mm: 300, depth_mm: 250, height_mm: 400, wall_mm: 2 }};
+    document.getElementById("step2-sub").textContent =
+      `Outer frame: ${{enc.width_mm}} mm wide × ${{enc.depth_mm}} mm deep × ${{enc.height_mm}} mm tall (${{enc.wall_mm}} mm wall).`;
+
+    const fanItem = (P.bom || []).find((b) => /fan/i.test(b.item + " " + b.specification));
+    const fanCountMatch = fanItem ? (fanItem.item + " " + fanItem.specification).match(/(\\d+)\\s*[xX×]\\s*(\\d{2,3})\\s*mm/) : null;
+    const fanCount = fanCountMatch ? Number(fanCountMatch[1]) : 0;
+    const fanDia = fanCountMatch ? Number(fanCountMatch[2]) : 0;
+    const hasSidePanels = (P.bom || []).some((b) => b.proto_qty >= 2 && /filter|panel/i.test(b.item + " " + b.specification));
+
+    const canvas = document.getElementById("viewer-3d");
+    const ctx = canvas.getContext("2d");
+    let yaw = -0.62;
+    let pitch = 0.42;
+
+    const project3D = (x, y, z, scale, cx, cy) => {{
+      const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+      const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+      const x1 = x * cosY - z * sinY;
+      const z1 = x * sinY + z * cosY;
+      const y2 = y * cosP - z1 * sinP;
+      const z2 = y * sinP + z1 * cosP;
+      return [cx + x1 * scale, cy - y2 * scale, z2];
+    }};
+
+    const draw3D = () => {{
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      const w = enc.width_mm, d = enc.depth_mm, h = enc.height_mm;
+      const maxDim = Math.max(w, d, h, 100);
+      const scale = Math.min(W, H) * 0.52 / maxDim;
+      const cx = W * 0.5, cy = H * 0.54;
+
+      const hw = w / 2, hh = h / 2, hd = d / 2;
+      const verts = [
+        [-hw, -hh, -hd], [hw, -hh, -hd], [hw, -hh, hd], [-hw, -hh, hd],
+        [-hw,  hh, -hd], [hw,  hh, -hd], [hw,  hh, hd], [-hw,  hh, hd],
+      ];
+      const P2 = verts.map(([x, y, z]) => project3D(x, y, z, scale, cx, cy));
+
+      // Subtle shaded faces (painter's algorithm by average depth)
+      const faces = [
+        {{ idx: [0,1,2,3], fill: "rgba(228,228,231,0.35)" }},
+        {{ idx: [4,5,6,7], fill: "rgba(255,255,255,0.85)" }},
+        {{ idx: [0,1,5,4], fill: "rgba(244,244,242,0.75)" }},
+        {{ idx: [2,3,7,6], fill: "rgba(250,250,249,0.75)" }},
+        {{ idx: [1,2,6,5], fill: "rgba(231,229,228,0.65)" }},
+        {{ idx: [0,3,7,4], fill: "rgba(231,229,228,0.65)" }},
+      ].map((f) => ({{
+        ...f,
+        zAvg: f.idx.reduce((s, i) => s + P2[i][2], 0) / 4,
+      }})).sort((a, b) => a.zAvg - b.zAvg);
+
+      faces.forEach((f) => {{
+        ctx.beginPath();
+        f.idx.forEach((vi, k) => (k === 0 ? ctx.moveTo(P2[vi][0], P2[vi][1]) : ctx.lineTo(P2[vi][0], P2[vi][1])));
+        ctx.closePath();
+        ctx.fillStyle = f.fill;
+        ctx.fill();
+        ctx.strokeStyle = "#18181b";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }});
+
+      // Draw top fan cutouts if a parallel fan array is present
+      if (fanCount >= 2 && fanDia > 0) {{
+        let rows = 1;
+        for (let r = 1; r <= Math.floor(Math.sqrt(fanCount)); r++) {{
+          if (fanCount % r === 0) rows = r;
+        }}
+        const cols = fanCount / rows;
+        const rad = fanDia * 0.44;
+        for (let r = 0; r < rows; r++) {{
+          for (let c = 0; c < cols; c++) {{
+            const fx = -((cols - 1) * fanDia) / 2 + c * fanDia;
+            const fz = -((rows - 1) * fanDia) / 2 + r * fanDia;
+            ctx.beginPath();
+            for (let a = 0; a <= 24; a++) {{
+              const ang = (a / 24) * Math.PI * 2;
+              const pt = project3D(fx + Math.cos(ang) * rad, hh + 0.5, fz + Math.sin(ang) * rad, scale, cx, cy);
+              a === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1]);
+            }}
+            ctx.strokeStyle = "#52525b";
+            ctx.lineWidth = 1.1;
+            ctx.stroke();
+          }}
+        }}
+      }}
+
+      // Draw opposing filter intake bays on left/right faces when present
+      if (hasSidePanels) {{
+        [-hw - 0.5, hw + 0.5].forEach((sx) => {{
+          const m = 24;
+          const pts = [
+            [sx, -hh + m, -hd + m], [sx, -hh + m, hd - m],
+            [sx,  hh - m, hd - m],  [sx,  hh - m, -hd + m],
+          ].map(([x, y, z]) => project3D(x, y, z, scale, cx, cy));
+          ctx.beginPath();
+          pts.forEach((p, k) => (k === 0 ? ctx.moveTo(p[0], p[1]) : ctx.lineTo(p[0], p[1])));
+          ctx.closePath();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = "#71717a";
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }});
+      }}
+
+      // Crisp IKEA-style dimension labels along bottom/side edges
+      ctx.font = "600 11px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+      ctx.fillStyle = "#52525b";
+      const midW = project3D(0, -hh - 26, hd + 18, scale, cx, cy);
+      const midD = project3D(hw + 26, -hh - 18, 0, scale, cx, cy);
+      const midH = project3D(-hw - 36, 0, hd, scale, cx, cy);
+      ctx.fillText(`${{w}} mm`, midW[0] - 22, midW[1]);
+      ctx.fillText(`${{d}} mm`, midD[0] - 12, midD[1]);
+      ctx.fillText(`${{h}} mm`, midH[0] - 28, midH[1]);
+    }};
+
+    let dragging = false, lastX = 0, lastY = 0;
+    canvas.addEventListener("pointerdown", (e) => {{ dragging = true; lastX = e.clientX; lastY = e.clientY; }});
+    window.addEventListener("pointerup", () => {{ dragging = false; }});
+    window.addEventListener("pointermove", (e) => {{
+      if (!dragging) return;
+      yaw += (e.clientX - lastX) * 0.01;
+      pitch = Math.max(-1.1, Math.min(1.1, pitch + (e.clientY - lastY) * 0.01));
+      lastX = e.clientX;
+      lastY = e.clientY;
+      draw3D();
+    }});
+    draw3D();
+
+    // Step 3: Visual IKEA-style SVG wiring diagram + table
+    const wRows = BF.wiring_rows || [];
+    const powerItems = wRows.filter((r) => /power|adapter/i.test(r.component + " " + r.power_rail) && /input/i.test(r.power_rail));
+    const ctrlItems = wRows.filter((r) => /controller|microcontroller|esp32|board/i.test(r.component + " " + r.signal_interface));
+    const loadItems = wRows.filter((r) => !powerItems.includes(r) && !ctrlItems.includes(r));
+    const rightCount = Math.max(loadItems.length, 1);
+    const svgH = Math.max(190, rightCount * 58 + 36);
+    const midY = svgH / 2;
+    const rightBoxes = loadItems.map((it, idx) => {{
+      const y = 22 + idx * 56;
+      const isActuator = /fan|pump|valve|motor|uv/i.test(it.component);
+      const label = esc(it.component.length > 34 ? it.component.slice(0, 33) + "…" : it.component);
+      const sub = esc(it.power_rail);
+      return `
+        <line x1="470" y1="${{midY}}" x2="548" y2="${{y + 22}}" stroke="#18181b" stroke-width="1.4" ${{isActuator ? "" : 'stroke-dasharray="4 3"'}} />
+        <rect x="550" y="${{y}}" width="270" height="44" rx="7" fill="#ffffff" stroke="#d6d3d1" stroke-width="1.3"/>
+        <text x="562" y="${{y + 19}}" font-size="11.5" font-weight="600" fill="#18181b">${{label}}</text>
+        <text x="562" y="${{y + 34}}" font-size="10" fill="#71717a">${{sub}}</text>
+      `;
+    }}).join("");
+
+    const pwrLabel = esc((powerItems[0]?.component || "External Direct-Current Power Supply").slice(0, 30));
+    const ctrlLabel = esc((ctrlItems[0]?.component || "Main Controller Board").slice(0, 30));
+    document.getElementById("wiring-svg-container").innerHTML = `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 ${{svgH}}" width="100%" style="max-width:840px;display:block;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif;">
+        <rect x="16" y="${{midY - 30}}" width="195" height="60" rx="8" fill="#ffffff" stroke="#18181b" stroke-width="1.5"/>
+        <text x="28" y="${{midY - 7}}" font-size="10" font-weight="700" fill="#71717a">POWER SOURCE</text>
+        <text x="28" y="${{midY + 13}}" font-size="11.5" font-weight="600" fill="#18181b">${{pwrLabel}}</text>
+
+        <line x1="211" y1="${{midY}}" x2="268" y2="${{midY}}" stroke="#18181b" stroke-width="2"/>
+
+        <rect x="270" y="${{midY - 36}}" width="200" height="72" rx="8" fill="#18181b"/>
+        <text x="284" y="${{midY - 10}}" font-size="10" font-weight="700" fill="#a1a1aa">CENTRAL BRAIN</text>
+        <text x="284" y="${{midY + 9}}" font-size="12" font-weight="700" fill="#ffffff">${{ctrlLabel}}</text>
+        <text x="284" y="${{midY + 25}}" font-size="10" fill="#d4d4d8">Speed, safety &amp; sensor loop</text>
+
+        ${{rightBoxes}}
+      </svg>
+    `;
+
     document.getElementById("wiring-table").innerHTML = `
       <thead><tr><th>Component</th><th>Power Rail</th><th>Signal Connection</th><th>Notes</th></tr></thead>
       <tbody>
-        ${{(BF.wiring_rows || []).map((r) => `
+        ${{wRows.map((r) => `
           <tr>
             <td><strong>${{esc(r.component)}}</strong></td>
             <td>${{esc(r.power_rail)}}</td>
@@ -795,6 +1191,13 @@ def render_dashboard_html(project: PhysicalProject) -> str:
         `).join("")}}
       </tbody>
     `;
+
+    // Step 4: Plain-English firmware operating steps + raw code inspector
+    const fwSteps = (P.firmware_state_machine && P.firmware_state_machine.length)
+      ? P.firmware_state_machine
+      : ["Power on and confirm safety sensors are clear.", "Press start to run automatic closed-loop speed control.", "Verify hardware fault lockout cuts power immediately when triggered."];
+    document.getElementById("firmware-steps-list").innerHTML = fwSteps.map((s) => `<li>${{esc(s)}}</li>`).join("");
+
     document.getElementById("firmware-code").textContent = BF.firmware_cpp || "";
     document.getElementById("cad-code").textContent = BF.cad_python || "";
     document.querySelectorAll(".copy-btn").forEach((btn) => {{
