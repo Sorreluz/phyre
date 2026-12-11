@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OpenAir-1 — PhyRE Technical Brief</title>
+  <style>
+    :root {
+      --bg: #fafaf9;
+      --surface: #ffffff;
+      --subtle: #f4f4f2;
+      --border: #e7e5e4;
+      --ink: #18181b;
+      --ink-2: #52525b;
+      --muted: #71717a;
+      --green: #15803d;
+      --green-bg: #f0fdf4;
+      --amber: #b45309;
+      --amber-bg: #fffbeb;
+      --red: #b91c1c;
+      --red-bg: #fef2f2;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.58;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; text-decoration: none; }
+
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(250, 250, 249, 0.94);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 0.9rem;
+      letter-spacing: -0.01em;
+    }
+    .brand-mark {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      background: var(--ink);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    nav {
+      display: flex;
+      gap: 20px;
+      font-size: 0.84rem;
+      color: var(--ink-2);
+    }
+    nav a:hover { color: var(--ink); }
+
+    main {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 48px 24px 80px;
+    }
+
+    .eyebrow {
+      font-size: 0.76rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 2.1rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+    }
+    .lead {
+      margin: 0 0 32px;
+      font-size: 0.98rem;
+      color: var(--ink-2);
+      max-width: 640px;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px;
+      margin-bottom: 52px;
+    }
+    .metric {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+    }
+    .metric-label {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .metric-value {
+      font-size: 1.85rem;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1.15;
+      margin-bottom: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .metric-note {
+      font-size: 0.8rem;
+      color: var(--ink-2);
+    }
+
+    section {
+      padding-top: 40px;
+      margin-top: 40px;
+      border-top: 1px solid var(--border);
+    }
+    section:first-of-type {
+      padding-top: 0;
+      margin-top: 0;
+      border-top: none;
+    }
+    h2 {
+      margin: 0 0 4px;
+      font-size: 1.24rem;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+    }
+    .section-desc {
+      margin: 0 0 22px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    .item-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 18px;
+    }
+    .item-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .item-title {
+      font-weight: 600;
+      font-size: 0.94rem;
+    }
+    .item-body {
+      font-size: 0.86rem;
+      color: var(--ink-2);
+      margin: 0;
+    }
+    .item-meta {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--subtle);
+      font-size: 0.85rem;
+      color: var(--ink);
+    }
+
+    .tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--subtle);
+      color: var(--ink-2);
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .tag-green { background: var(--green-bg); color: var(--green); }
+    .tag-green .dot { background: var(--green); }
+    .tag-amber { background: var(--amber-bg); color: var(--amber); }
+    .tag-amber .dot { background: var(--amber); }
+    .tag-red { background: var(--red-bg); color: var(--red); }
+    .tag-red .dot { background: var(--red); }
+
+    .compare-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    @media (max-width: 640px) {
+      .compare-row { grid-template-columns: 1fr; }
+      nav { gap: 12px; font-size: 0.78rem; }
+    }
+    .col-label {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+
+    .table-wrap {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.84rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--subtle);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    th {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      background: var(--bg);
+    }
+    .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+    .sim-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+    }
+    .sim-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .sim-price {
+      font-size: 1.45rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--ink);
+      cursor: pointer;
+    }
+    .sim-stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 22px;
+      margin-top: 10px;
+      font-size: 0.84rem;
+      color: var(--ink-2);
+    }
+
+    details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 16px;
+      margin-top: 12px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.88rem;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    summary::-webkit-details-marker { display: none; }
+    summary::after {
+      content: "+";
+      color: var(--muted);
+      font-size: 1.05rem;
+      font-weight: 400;
+    }
+    details[open] summary::after { content: "−"; }
+    .details-body { margin-top: 14px; }
+
+    .search-input {
+      width: 100%;
+      max-width: 300px;
+      padding: 7px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 0.84rem;
+      margin-bottom: 12px;
+    }
+    pre.diagram {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      overflow-x: auto;
+      font-size: 0.76rem;
+      color: var(--ink-2);
+    }
+    .unknown-list {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 0.86rem;
+      color: var(--ink-2);
+    }
+    .unknown-list li { margin-bottom: 5px; }
+
+    footer {
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 22px 24px;
+      border-top: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="nav-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark">P</span>
+        <span id="nav-name">PhyRE</span>
+      </a>
+      <nav>
+        <a href="#failures">Failure Modes</a>
+        <a href="#evaluation">First Principles</a>
+        <a href="#patents">Patents</a>
+        <a href="#economics">Economics</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="eyebrow" id="hero-eyebrow"></div>
+    <h1 id="hero-title"></h1>
+    <p class="lead" id="hero-lead"></p>
+
+    <div class="metrics" id="hero-metrics"></div>
+
+    <section id="failures">
+      <h2>Observed Failure Modes</h2>
+      <p class="section-desc" id="bench-summary"></p>
+      <div class="stack" id="failures-list"></div>
+
+      <details>
+        <summary><span>Reference systems &amp; subsystem matrix</span></summary>
+        <div class="details-body">
+          <div class="table-wrap" style="margin-bottom:14px;"><table id="products-table"></table></div>
+          <div class="table-wrap"><table id="subsystems-table"></table></div>
+        </div>
+      </details>
+
+      <details>
+        <summary><span>Hydraulic &amp; electrical schematics</span></summary>
+        <div class="details-body">
+          <pre class="diagram mermaid" id="mermaid-mech"></pre>
+          <pre class="diagram mermaid" id="mermaid-elec" style="margin-top:12px;"></pre>
+        </div>
+      </details>
+    </section>
+
+    <section id="evaluation">
+      <h2>First-Principles Evaluation</h2>
+      <p class="section-desc">
+        Design proposals evaluated against physical constraints, incumbent rationale, and compliance criteria.
+      </p>
+      <div class="stack" id="redteam-list"></div>
+
+      <details>
+        <summary><span>Physical limits &amp; raw material floor</span></summary>
+        <div class="details-body">
+          <ul class="unknown-list" id="physics-list" style="margin-bottom:14px;"></ul>
+          <div class="table-wrap"><table id="raw-table"></table></div>
+        </div>
+      </details>
+    </section>
+
+    <section id="patents">
+      <h2>Patent Freedom-to-Operate</h2>
+      <p class="section-desc">
+        Active claims from public filings and eliminated claim elements.
+      </p>
+      <div class="stack" id="patents-list"></div>
+    </section>
+
+    <section id="economics">
+      <h2>Unit Economics &amp; Validation</h2>
+      <p class="section-desc">Gross margin sensitivity across 1k and 10k production volumes.</p>
+
+      <div class="sim-box">
+        <div class="sim-top">
+          <div>
+            <div class="col-label">Target Retail Price</div>
+            <div class="sim-price" id="retail-readout"></div>
+          </div>
+          <div id="channel-tag"></div>
+        </div>
+        <input id="retail-slider" type="range" min="149" max="799" step="1" />
+        <div class="sim-stats" id="margin-readout"></div>
+      </div>
+
+      <details open>
+        <summary><span>Bill of materials (<span id="bom-count"></span>)</span></summary>
+        <div class="details-body">
+          <input id="bom-search" class="search-input" placeholder="Filter by part, subsystem, or supplier" />
+          <div class="table-wrap"><table id="bom-table"></table></div>
+        </div>
+      </details>
+
+      <details>
+        <summary><span>Physical unknowns &amp; validation protocol</span></summary>
+        <div class="details-body">
+          <div class="col-label" style="margin-bottom:8px;">Unverified Physical Parameters</div>
+          <ul class="unknown-list" id="unknowns-list" style="margin-bottom:16px;"></ul>
+          <div class="col-label" style="margin-bottom:8px;">Bench Validation Protocol</div>
+          <div class="table-wrap"><table id="validation-table"></table></div>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <footer>
+    <span>PhyRE · Public OSINT Hardware Synthesis</span>
+    <span id="footer-meta"></span>
+  </footer>
+
+  <script id="phyre-data" type="application/json">{"project": {"project_name": "openair-1", "category": "HEPA air purifier", "anchor_product": "AirDoctor 3500", "target_product_name": "OpenAir-1", "target_retail_usd": 279.0, "created_at": "2026-12-11T10:40:00+00:00", "products": [{"name": "AirDoctor 3500", "brand": "AirDoctor (Ideal Living / Cromwell Direct)", "model": "AD3500 / AD3500i", "is_anchor": true, "retail_price_usd": 629.0, "annual_consumable_usd": 175.0, "oem_manufacturers": ["Zhangzhou iHastek Inc. / China ODM"], "certifications": ["CARB Zero-Ozone", "ETL Listed (UL 507)", "FCC Part 15"], "fcc_id": "", "specs": [{"attribute": "CADR (Smoke / Dust / Pollen)", "value": "326 / 343 / 373 CFM (638 sq ft @ 5 ACH)", "confidence": "VERIFIED", "source": "AirDoctor Technical Spec", "notes": ""}, {"attribute": "Dimensions & Mass", "value": "15.75 x 8.75 x 23.0 in (400 x 222 x 584 mm), 24 lbs (10.9 kg)", "confidence": "VERIFIED", "source": "Retailer & Manufacturer Spec", "notes": ""}, {"attribute": "Power Consumption", "value": "7W (low) to ~110W (boost)", "confidence": "VERIFIED", "source": "Independent Power Testing", "notes": ""}, {"attribute": "Acoustic Output", "value": "~30-34 dBA (low) to ~60+ dBA (max)", "confidence": "VERIFIED", "source": "Modern Castle / Independent Lab Tests", "notes": ""}, {"attribute": "Filtration Media", "value": "Washable pre-filter + UltraHEPA (0.003 um tested) + KMnO4/carbon VOC filter", "confidence": "VERIFIED", "source": "AirDoctor Spec Sheet", "notes": ""}, {"attribute": "Annual Filter Cost", "value": "$150-$200/yr (1x HEPA/yr + 2x Carbon/yr)", "confidence": "VERIFIED", "source": "Official Replacement Pack Pricing", "notes": ""}], "strengths": ["High particulate CADR (326-373 CFM) with CARB zero-ozone certification", "Dedicated KMnO4-catalyzed carbon stage for VOC reduction"], "weaknesses": ["High retail price ($629 MSRP) and $150-$200/yr proprietary filter cost", "Post-1-year warranty electrical and power-board failures reported on Reddit", "Optional ionizer enabled unintentionally; optical dust sensor degrades over time"], "unknowns": ["Exact impeller blade geometry, blower static-pressure curve (Pa vs. CFM), and motor part number", "Exact pleated HEPA media surface area (m^2) and perimeter foam gasket compression force", "Exact activated carbon pellet mass (g) and KMnO4 impregnation percentage"]}, {"name": "Levoit Core 600S", "brand": "Levoit (VeSync)", "model": "Core 600S", "is_anchor": false, "retail_price_usd": 299.0, "annual_consumable_usd": 75.0, "oem_manufacturers": ["VeSync / China ODM"], "certifications": ["AHAM Verifide", "CARB Zero-Ozone", "Energy Star", "ETL"], "fcc_id": "", "specs": [{"attribute": "CADR & Efficiency", "value": "~400 CFM at 49W max (~8.16 CFM/W); 26-55 dBA", "confidence": "VERIFIED", "source": "Levoit Spec / Independent Reviews", "notes": ""}], "strengths": ["400 CFM at only 49W max (high CFM/W efficiency)", "Low noise at sleep/medium speeds"], "weaknesses": ["NAD enforcement by Dyson over True HEPA marketing terminology", "Third-party filters suffer base gasket air bypass"], "unknowns": ["Exact BLDC motor torque curve and fan housing clearance"]}, {"name": "Coway AP-1512HH", "brand": "Coway", "model": "AP-1512HH (Mighty)", "is_anchor": false, "retail_price_usd": 229.0, "annual_consumable_usd": 50.0, "oem_manufacturers": ["Coway Co., Ltd. (South Korea / China)"], "certifications": ["AHAM Verifide", "CARB Zero-Ozone", "Energy Star", "UL"], "fcc_id": "", "specs": [{"attribute": "CADR, Power & Noise", "value": "233-246 CFM, 78W max, 24-53 dBA", "confidence": "VERIFIED", "source": "Coway Spec / Modern Castle", "notes": ""}], "strengths": ["Proven multi-year mechanical reliability", "Easy washable pre-filter and low annual filter cost (~$50/yr)"], "weaknesses": ["Thin carbon sheet ineffective for heavy VOCs", "Includes ionizer switch users prefer disabled"], "unknowns": ["Motor bearing type (sleeve vs. dual ball bearing) and MTBF rating"]}, {"name": "Dyson Purifier Cool TP07", "brand": "Dyson", "model": "TP07", "is_anchor": false, "retail_price_usd": 649.0, "annual_consumable_usd": 80.0, "oem_manufacturers": ["Dyson (Malaysia / Philippines)"], "certifications": ["HEPA H13 whole-machine sealed", "FCC", "UL"], "fcc_id": "", "specs": [{"attribute": "CADR, Power & Noise", "value": "~130-150 CFM, 40W max, 35-64.4 dBA", "confidence": "VERIFIED", "source": "Independent Lab Testing / Gadgets360", "notes": ""}], "strengths": ["Whole-machine H13 sealing", "Comprehensive PM2.5/PM10/VOC/NO2 sensor telemetry"], "weaknesses": ["Very low CADR (~140 CFM) relative to $649 price", "High-pitched 64 dBA tonal noise at maximum speed"], "unknowns": ["Exact impeller acoustic dampening foam density"]}, {"name": "IQAir HealthPro Plus", "brand": "IQAir", "model": "HealthPro Plus", "is_anchor": false, "retail_price_usd": 999.0, "annual_consumable_usd": 175.0, "oem_manufacturers": ["IQAir AG (Switzerland / Germany)"], "certifications": ["EN 1822 H12/H13 HyperHEPA", "CARB Zero-Ozone", "UL"], "fcc_id": "", "specs": [{"attribute": "CADR, Power & Noise", "value": "~300 CFM, 20-215W, 22-69 dBA", "confidence": "VERIFIED", "source": "IQAir Spec / Independent Reviews", "notes": ""}], "strengths": ["Substantial pelletized carbon/alumina V5-Cell bed for heavy VOC/smoke removal", "Zero-bypass multi-stage sealing"], "weaknesses": ["High power draw (215W max) and 69 dBA noise at Speed 6", "$999 hardware price and high replacement filter cost"], "unknowns": ["Exact ebm-papst centrifugal blower model and housing gasket durometer"]}], "failure_modes": [{"title": "High-Speed Aerodynamic Noise (60-69 dBA) & High Power Draw", "severity": "HIGH", "affected_products": ["AirDoctor 3500", "Dyson TP07", "IQAir HealthPro Plus"], "root_cause": "Single high-RPM centrifugal impeller or narrow annular nozzle produces high tip speed (Lw ~ 50 log10(v)) and high static pressure loss.", "source_signal": "Independent dBA lab tests and r/AirPurifiers reviews", "clean_room_fix": "6x parallel 140mm low-RPM BLDC axial fans pulling through dual large-area H13 panels (face velocity < 0.7 m/s) targeting >=360 CFM at <=40 dBA and <=25W."}, {"title": "Filter Gasket Air Bypass & Proprietary Consumable Lock-In", "severity": "HIGH", "affected_products": ["AirDoctor 3500", "Levoit Core 600S", "IQAir HealthPro Plus"], "root_cause": "Proprietary cartridge shapes drive $150-$200/yr filter costs; loose third-party foam gaskets allow unfiltered bypass air.", "source_signal": "r/AirPurifiers bypass complaints & NAD filter claims review", "clean_room_fix": "EPDM compression-latch perimeter knife-edge seal accepting open-standard EN 1822 H13 panels (~$35/yr) and a refillable carbon pellet tray."}, {"title": "Post-Warranty Control Board Failures & Sensor Drift", "severity": "HIGH", "affected_products": ["AirDoctor 3500"], "root_cause": "Integrated AC-to-DC power supply stress inside dust-exposed chassis and low-cost IR LED dust sensors that foul over 12-24 months.", "source_signal": "r/AirPurifiers longevity reports", "clean_room_fix": "External UL Class II 12V/24V DC adapter (isolated from dust) + modular Plantower PMS5003 laser PM2.5 + Sensirion SGP41 VOC sensor tapped downstream of pre-filter."}, {"title": "Weak Thin-Sheet Carbon VOC Filtration", "severity": "MEDIUM", "affected_products": ["Coway AP-1512HH", "Dyson TP07", "Levoit Core 600S"], "root_cause": "Carbon-impregnated fiber sheets contain <100 g of carbon and saturate within days under residential VOC loads.", "source_signal": "Independent VOC decay tests & r/AirPurifiers", "clean_room_fix": "Optional drop-in 1.2 kg honeycomb pelletized coconut-carbon + KMnO4 cassette with removable top lid for bulk pellet replenishment."}, {"title": "Ionizer Ozone Concern & Unclear HEPA Compliance Claims", "severity": "MEDIUM", "affected_products": ["AirDoctor 3500", "Coway AP-1512HH", "Levoit Core 600S"], "root_cause": "Optional corona ionizers raise ozone/byproduct concerns; non-EN1822 filter claims trigger NAD enforcement.", "source_signal": "BBB NAD Dyson vs. VeSync ruling & r/AirPurifiers", "clean_room_fix": "Pure mechanical filtration only (zero ionizer -> 0.000 ppm ozone) using third-party EN 1822 H13 certified filter elements."}], "subsystems": [{"subsystem": "Air Mover & Acoustics", "incumbent_notes": {"Levoit 600S": "400 CFM @ 49W", "AirDoctor 3500": "343 CFM @ 110W / 60 dB", "IQAir": "300 CFM @ 215W / 69 dB"}, "winner_product": "Levoit Core 600S (improved with parallel BLDC array)", "synthesized_approach": "6x parallel 140mm high-static-pressure BLDC PWM fans mounted on silicone grommets with dual-side large-area intake."}, {"subsystem": "Particulate Filtration & Sealing", "incumbent_notes": {"IQAir": "Zero-bypass HyperHEPA", "Dyson": "Sealed H13", "Coway": "Washable pre-filter"}, "winner_product": "IQAir + Coway pre-filter", "synthesized_approach": "Washable magnetic nylon pre-filter + dual standard 305x406x50mm EN 1822 H13 panels compressed against EPDM knife-edge gaskets."}, {"subsystem": "VOC / Gas Adsorption", "incumbent_notes": {"IQAir": "5 lb V5-Cell pellets", "AirDoctor": "KMnO4 carbon", "Coway": "Thin carbon sheet"}, "winner_product": "IQAir V5-Cell / AirDoctor KMnO4", "synthesized_approach": "Modular refillable 1.2 kg pelletized activated carbon + potassium permanganate honeycomb tray (optional bypass for max particulate CADR)."}, {"subsystem": "Air Quality Sensing & Control", "incumbent_notes": {"Dyson TP07": "PM2.5/PM10/VOC/NO2", "AirDoctor": "Basic IR dust sensor"}, "winner_product": "Dyson TP07 telemetry (open-source stack)", "synthesized_approach": "ESP32-S3 + Plantower PMS5003 (laser PM1/2.5/10) + Sensirion SGP41 (VOC/NOx index) + local OLED + PWM curve control."}], "patents": [{"patent_number": "US7931449B2", "assignee": "Dyson Technology Limited", "title": "Fan (bladeless annular Air Multiplier nozzle)", "claim_elements": ["Annular bladeless nozzle defining an interior air passage", "Mouth emitting air over a Coanda surface to entrain ambient air", "Base impeller feeding annular passage"], "actively_litigated": true, "litigation_notes": "Core Dyson Air Multiplier patent family actively enforced alongside Schedule A design/IP actions.", "fto_risk": "CRITICAL", "design_around": "Use direct vertical axial discharge through a conventional UL 507 finger-safe top grille — zero annular bladeless nozzle or Coanda multiplier.", "eliminated_elements": ["Annular bladeless nozzle defining an interior air passage", "Mouth emitting air over a Coanda surface to entrain ambient air"]}, {"patent_number": "US9127689B2", "assignee": "Dyson Technology Limited", "title": "Fan assembly (detachable cylindrical filter + annular nozzle)", "claim_elements": ["Cylindrical 360-degree detachable filter shroud", "Base-mounted impeller inside cylindrical filter cavity", "Bladeless annular discharge nozzle mounted atop filter"], "actively_litigated": false, "litigation_notes": "Covers Dyson cylindrical purifier-fan geometry.", "fto_risk": "HIGH", "design_around": "Use flat rectangular dual-sided industrial H13 panels in a rectilinear box chassis with top axial fan array.", "eliminated_elements": ["Cylindrical 360-degree detachable filter shroud", "Bladeless annular discharge nozzle mounted atop filter"]}, {"patent_number": "US8308445B2", "assignee": "Dyson Technology Limited", "title": "Fan (Coanda surface interior passage nozzle)", "claim_elements": ["Coanda aerodynamic discharge profile", "Slot-fed annular air amplifier"], "actively_litigated": false, "litigation_notes": "", "fto_risk": "MEDIUM", "design_around": "Conventional axial impeller discharge through straightener louver grille.", "eliminated_elements": ["Coanda aerodynamic discharge profile"]}], "raw_materials": [{"material": "Powder-coated aluminum/steel frame + grilles", "mass_kg": 3.2, "unit_cost_usd_per_kg": 3.5, "notes": "Reusable 20-year chassis"}, {"material": "Copper windings, neodymium magnets, PBT blades (6x 140mm fans)", "mass_kg": 1.1, "unit_cost_usd_per_kg": 9.0, "notes": ""}, {"material": "Glass-fiber H13 HEPA media + cardboard/ABS frames (2x panels)", "mass_kg": 0.9, "unit_cost_usd_per_kg": 6.5, "notes": ""}, {"material": "Pelletized coconut activated carbon + KMnO4", "mass_kg": 1.2, "unit_cost_usd_per_kg": 3.0, "notes": ""}, {"material": "FR4 PCB, ESP32-S3, laser PM2.5 + VOC sensors, EPDM gaskets", "mass_kg": 0.25, "unit_cost_usd_per_kg": 32.0, "notes": ""}], "consumable_raw_cost_usd": 5.0, "physics_limits": ["Fan affinity laws: volumetric airflow Q scales linearly with RPM, static pressure scales with RPM^2, and shaft power scales with RPM^3 (P ~ Q^3); splitting flow across 6 parallel fans cuts required tip speed and power dramatically.", "Aerodynamic broadband noise scales as Lw ~ 50*log10(tip_speed); doubling intake filter area halves face velocity and pressure drop (Darcy laminar regime across HEPA fibers).", "HEPA capture minimum occurs at the Most Penetrating Particle Size (~0.3 um); particles smaller than 0.1 um (0.003 um viruses) are captured at HIGHER efficiency via Brownian diffusion, making true EN 1822 H13 media inherently >=99.95% effective at 0.3 um and >99.99% at 0.003 um.", "VOC adsorption capacity scales linearly with activated carbon mass and residence time (minimum ~0.05-0.1 s dwell time through pellet bed)."], "first_principles_proposals": [{"id": "FP-1", "title": "6x Parallel 140mm Low-RPM BLDC Axial Fan Array", "incumbent_assumption": "Large-room purifiers require a single high-RPM centrifugal blower producing 60+ dBA.", "fundamental_physics": "Splitting 380 CFM across 6 parallel 140mm fans lowers tip speed and cuts power by P ~ Q^3, delivering <=40 dBA at <25W.", "proposed_solution": "Top-mounted 2x3 array of high-static-pressure 140mm PWM BLDC fans (Arctic P14 class) pulling through dual large-area intake panels.", "expected_gain": ">=360 CFM CADR at <=40 dBA and <=25W (4x lower power than AirDoctor 3500)."}, {"id": "FP-2", "title": "Open-Standard Rectangular H13 Panels + Refillable Carbon Tray", "incumbent_assumption": "Purifiers require proprietary molded filter cartridges ($150-$200/yr).", "fundamental_physics": "Filtration efficiency depends on fiber media grade (EN 1822 H13), surface area, and perimeter seal—not proprietary frames.", "proposed_solution": "Compression-latch EPDM knife-edge seal accepting off-the-shelf 305x406x50mm H13 panels (~$35/yr) plus a refillable 1.2 kg carbon pellet cassette.", "expected_gain": "75-80% reduction in annual filter cost with zero air bypass."}, {"id": "FP-3", "title": "Pure Mechanical Filtration (Delete Ionizer)", "incumbent_assumption": "Include an optional ionizer to boost CADR test numbers.", "fundamental_physics": "True H13 mechanical interception + Brownian diffusion already captures >=99.95% at MPPS with zero ozone generation.", "proposed_solution": "Omit all high-voltage ionizing needles and electrostatic plates.", "expected_gain": "Guaranteed 0.000 ppm ozone and simplified CARB compliance."}, {"id": "FP-4", "title": "Laser PM2.5 + VOC/NOx Closed-Loop PWM Control", "incumbent_assumption": "Basic IR dust LEDs suffice for auto mode.", "fundamental_physics": "Mie laser scattering resolves PM1/PM2.5/PM10 accurately; metal-oxide gas sensors detect VOC spikes invisible to optical sensors.", "proposed_solution": "Plantower PMS5003 laser sensor + Sensirion SGP41 VOC sensor driving continuous PID PWM fan speed.", "expected_gain": "Accurate automatic response to both wildfire smoke and cooking VOCs."}, {"id": "FP-5", "title": "Frameless Taped Filter Cube (Commercialized Corsi-Rosenthal Box)", "incumbent_assumption": "Air purifiers need a rigid metal or plastic enclosure.", "fundamental_physics": "Four pleated filter panels taped to a fan form a self-supporting low-pressure-drop plenum at ~$60 BOM.", "proposed_solution": "Ship a frameless disposable filter-cube kit with a top fan plate.", "expected_gain": "Lowest possible hardware BOM (~$35)."}], "red_team_audits": [{"proposal_id": "FP-1", "proposal_title": "6x Parallel 140mm Low-RPM BLDC Axial Fan Array", "why_incumbents_did_not_build_it": "Axial fans stall above ~2.2-2.5 mmH2O static pressure when dense H13 filters load with dust or sit behind carbon beds; 6 separate motors increase wiring harness labor and UL 507 locked-rotor testing.", "bucket": "PHYSICS_TRAP", "verdict": "KEEP_HARDENED", "mitigation_or_action": "Use dual large-area H13 intake panels (>=0.25 m^2 face area, <0.7 m/s face velocity) to keep loaded pressure drop below 1.2 mmH2O; mount all 6 UL-recognized fans onto a single rigid PCB distribution busbar."}, {"proposal_id": "FP-2", "proposal_title": "Open-Standard Rectangular H13 Panels + Refillable Carbon Tray", "why_incumbents_did_not_build_it": "Recurring proprietary filters generate >50% of lifetime margin; loose generic filters cause bypass leakage and expose brands to NAD True-HEPA marketing challenges (e.g., Dyson vs. VeSync).", "bucket": "BUSINESS_MODEL", "verdict": "KEEP_HARDENED", "mitigation_or_action": "Use mechanical cam-latch EPDM knife-edge compression seals to eliminate bypass, and specify EN 1822 H13 certified standard panels for all published CADR/HEPA ratings."}, {"proposal_id": "FP-3", "proposal_title": "Pure Mechanical Filtration (Delete Ionizer)", "why_incumbents_did_not_build_it": "Ionizers let smaller blowers score slightly higher initial CADR on compact housings at ~$1.50 BOM.", "bucket": "CERT_LIABILITY", "verdict": "KEEP", "mitigation_or_action": "Omit ionizer entirely; parallel BLDC array achieves >=360 CFM purely mechanically with guaranteed 0.000 ppm ozone."}, {"proposal_id": "FP-4", "proposal_title": "Laser PM2.5 + VOC/NOx Closed-Loop PWM Control", "why_incumbents_did_not_build_it": "Sensirion SPS30 ($22 wholesale) + SGP41 adds ~$25 BOM (+$100 retail under 4x wholesale multiplier); optical chambers also foul in dusty rooms without pre-filtration.", "bucket": "BOM_ECONOMICS", "verdict": "KEEP_HARDENED", "mitigation_or_action": "Substitute Plantower PMS5003 ($9 @ 1k) + Sensirion SGP41 ($3.50 @ 1k) sampled downstream of the washable pre-filter with a replaceable snap-in sensor cartridge."}, {"proposal_id": "FP-5", "proposal_title": "Frameless Taped Filter Cube (Commercialized Corsi-Rosenthal Box)", "why_incumbents_did_not_build_it": "Fails UL 507 finger-probe, tip-over, and UL 94 V-0 flammability requirements; cardboard/tape degrades acoustically and aesthetically in residential interiors.", "bucket": "CERT_LIABILITY", "verdict": "REJECT", "mitigation_or_action": "Reject frameless tape construction. Use a rigid powder-coated sheet-metal frame with UL 507 compliant top finger grille and magnetic service panels."}], "tradeoffs": [{"conflict": "High Particulate CADR (low ΔP) vs. Deep Pelletized VOC Carbon Bed (high ΔP)", "options_considered": ["Permanently stacked thick carbon bed (IQAir 215W penalty)", "Modular drop-in carbon cassette behind parallel dual-side intake"], "resolution": "Dual-side H13 intake handles primary airflow with optional drop-in 1.2 kg honeycomb carbon cassette (~0.4 mmH2O ΔP).", "rationale": "Preserves axial fan operating point without stalling while enabling full VOC removal when needed."}, {"conflict": "Sensirion SPS30 ($24) vs. Plantower PMS5003 ($9) Laser PM2.5 Sensor", "options_considered": ["SPS30 (longer self-cleaning life, +$15 BOM)", "PMS5003 mounted in serviceable snap-in bay downstream of pre-filter"], "resolution": "Use PMS5003 in tool-free replaceable bay for v1; support SPS30 pinout on PCB as drop-in upgrade.", "rationale": "Keeps 1k BOM under $85 to hit $279 DTC retail target while preventing whole-unit obsolescence if sensor drifts."}], "hydraulic_or_mechanical_mermaid": "flowchart TB\n    AIR[\"Room Air Intake (Left & Right Dual Sides)\"] --> PRE[\"Washable Magnetic Nylon Pre-Filters (2x)\"]\n    PRE --> HEPA[\"Standard EN 1822 H13 HEPA Panels (2x 305x406x50mm)\\nEPDM Knife-Edge Compression Seal\"]\n    HEPA --> CARB[\"Optional Refillable 1.2 kg Honeycomb\\nCoconut Carbon + KMnO4 Tray\"]\n    CARB --> PLENUM[\"Negative-Pressure Acoustic Plenum\\n(Face Velocity < 0.7 m/s)\"]\n    PLENUM --> FANS[\"6x Parallel 140mm High-Static-Pressure\\nBLDC PWM Fans on Silicone Mounts\"]\n    FANS --> GRILLE[\"UL 507 Finger-Safe Vertical Discharge Grille\\n(>=360 CFM @ <=40 dBA, <=25W)\"]", "electrical_mermaid": "flowchart LR\n    PSU[\"External 12V 4A (48W) UL Class II Adapter\"] --> BUS[\"Rigid 6-Fan PWM Distribution Busbar PCB\"]\n    PSU --> BUCK[\"12V -> 5V / 3.3V Buck Regulator\"]\n    MCU[\"ESP32-S3-WROOM (Open Firmware)\"]\n    SENS[\"Plantower PMS5003 (PM1/2.5/10) + Sensirion SGP41 (VOC/NOx) + 6x Fan Tach\"] --> MCU\n    MCU -->|25 kHz PWM| BUS --> FANS[\"6x 140mm BLDC Fans (Locked-Rotor Monitored)\"]\n    MCU <--> UI[\"1.3in OLED + Rotary Speed / Auto Dial\"]", "firmware_state_machine": ["BOOT: Verify 6x fan tachometer pulses during 2s spin-up check and confirm PMS5003/SGP41 I2C/UART response.", "AUTO_PID: Compute continuous 25 kHz PWM duty cycle from PM2.5 (ug/m^3) and VOC index with 60s hysteresis to prevent audible fan hunting.", "SLEEP_CAP: Restrict max fan RPM to <=800 RPM (<=26 dBA) and dim OLED to 0% when Night Mode is active.", "FILTER_HEALTH: Track cumulative m^3 air volume integrated from fan RPM curve to estimate H13 and carbon saturation.", "FAULT_SAFE: If any fan reports 0 RPM under >20% PWM (locked rotor) or thermal sensor >60C, cut fan rail and display fault code."], "bom": [{"subsystem": "Air Mover", "item": "6x 140mm High-Static-Pressure BLDC PWM Fans", "specification": "12V DC, >=68 CFM, >=2.2 mmH2O, <=24 dBA, UL-recognized (Arctic P14 class)", "proto_qty": 6, "proto_unit_usd": 9.0, "mass_prod_1k_usd": 24.0, "mass_prod_10k_usd": 18.0, "sourcing_channel": "Arctic / Nidec / Alibaba OEM ($4 ea @ 1k)", "notes": "Parallel array lowers tip speed & noise"}, {"subsystem": "Filtration", "item": "2x Standard EN 1822 H13 HEPA Panels", "specification": "305x406x50mm mini-pleat glass fiber, >=99.95% @ 0.3 um, EPDM gasket", "proto_qty": 2, "proto_unit_usd": 18.0, "mass_prod_1k_usd": 14.0, "mass_prod_10k_usd": 10.5, "sourcing_channel": "Industrial HVAC Filter OEM / Amazon", "notes": "Open-standard commodity refill"}, {"subsystem": "Filtration", "item": "Refillable Honeycomb Carbon + KMnO4 Tray (1.2 kg)", "specification": "Powder-coated perforated aluminum cassette + 1.2 kg coconut carbon/KMnO4", "proto_qty": 1, "proto_unit_usd": 26.0, "mass_prod_1k_usd": 7.5, "mass_prod_10k_usd": 5.6, "sourcing_channel": "Carbon OEM / Sheet-Metal Fab", "notes": "User refills bulk pellets"}, {"subsystem": "Filtration", "item": "2x Washable Magnetic Nylon Pre-Filters", "specification": "Fine stainless/nylon mesh in magnetic frame", "proto_qty": 2, "proto_unit_usd": 6.0, "mass_prod_1k_usd": 2.4, "mass_prod_10k_usd": 1.8, "sourcing_channel": "OEM Mesh Fab", "notes": "Extends H13 life"}, {"subsystem": "Mechanical", "item": "Sheet-Metal Chassis + UL 507 Top Grille", "specification": "Powder-coated 1.0mm aluminum/steel frame, magnetic doors, cam-latch filter seal", "proto_qty": 1, "proto_unit_usd": 95.0, "mass_prod_1k_usd": 13.5, "mass_prod_10k_usd": 9.8, "sourcing_channel": "SendCutSend proto -> Stamping/Bending OEM", "notes": "Zero injection-mold tooling required for v1!"}, {"subsystem": "Mechanical", "item": "EPDM Knife-Edge Gaskets & Silicone Fan Mounts", "specification": "Closed-cell EPDM perimeter seal + 24x Shore-40A fan vibration grommets", "proto_qty": 1, "proto_unit_usd": 14.0, "mass_prod_1k_usd": 2.2, "mass_prod_10k_usd": 1.6, "sourcing_channel": "McMaster / Silicone OEM", "notes": "Eliminates bypass & structural buzz"}, {"subsystem": "Electronics", "item": "Main Control + 6-Fan Busbar PCB (ESP32-S3)", "specification": "2-layer PCBA: ESP32-S3, 25 kHz PWM fan headers w/ tach sensing, buck reg", "proto_qty": 1, "proto_unit_usd": 28.0, "mass_prod_1k_usd": 5.8, "mass_prod_10k_usd": 4.2, "sourcing_channel": "JLCPCB PCBA", "notes": "Eliminates 6-fan wiring harness"}, {"subsystem": "Electronics", "item": "External 12V 4A (48W) UL Class II Power Adapter", "specification": "UL/CE/FCC desktop PSU, locking barrel", "proto_qty": 1, "proto_unit_usd": 14.0, "mass_prod_1k_usd": 3.4, "mass_prod_10k_usd": 2.6, "sourcing_channel": "Mean Well / DigiKey / OEM", "notes": "Keeps AC outside dust plenum"}, {"subsystem": "Sensors", "item": "Plantower PMS5003 Laser PM2.5 Sensor", "specification": "Modular snap-in laser scattering PM1/2.5/10 sensor", "proto_qty": 1, "proto_unit_usd": 18.0, "mass_prod_1k_usd": 9.0, "mass_prod_10k_usd": 7.2, "sourcing_channel": "Pimoroni / Plantower Dist.", "notes": "Tool-free replaceable sensor module"}, {"subsystem": "Sensors", "item": "Sensirion SGP41 VOC / NOx Gas Sensor", "specification": "I2C MOx VOC + NOx index sensor on breakout", "proto_qty": 1, "proto_unit_usd": 9.0, "mass_prod_1k_usd": 3.5, "mass_prod_10k_usd": 2.8, "sourcing_channel": "DigiKey / Mouser", "notes": "Detects gas spikes invisible to PM sensor"}, {"subsystem": "UI", "item": "1.3in OLED Display + Rotary Encoder", "specification": "Flush top bezel OLED + aluminum encoder knob", "proto_qty": 1, "proto_unit_usd": 10.0, "mass_prod_1k_usd": 2.2, "mass_prod_10k_usd": 1.6, "sourcing_channel": "LCSC / DigiKey", "notes": "Shows live PM2.5, VOC index, fan RPM"}, {"subsystem": "Packaging", "item": "Packaging, Fasteners & Manual", "specification": "Molded pulp corners, kraft carton, stainless fasteners", "proto_qty": 1, "proto_unit_usd": 12.0, "mass_prod_1k_usd": 3.5, "mass_prod_10k_usd": 2.6, "sourcing_channel": "Local / OEM", "notes": "Excludes AHAM/UL 507 lab certification"}], "enclosure": {"width_mm": 340.0, "depth_mm": 290.0, "height_mm": 470.0, "wall_mm": 1.2, "notes": "Sheet-metal rectilinear dual-intake tower for 2x 305x406x50mm H13 panels and top 2x3 140mm BLDC fan array."}, "validation_tests": [{"name": "AHAM AC-1 CADR Chamber Test (Smoke / Dust / Pollen)", "target_unknown": "Actual airflow and axial fan stall margin under clean and dust-loaded H13 + carbon ΔP", "test_method": "Measure particulate decay rate in sealed test chamber across clean and artificially dust-loaded filters.", "pass_criteria": ">= 360 CFM smoke CADR clean; >= 300 CFM at 50% filter loading without axial fan stall.", "estimated_cost_usd": 2500.0}, {"name": "Perimeter Gasket Bypass Leak Scan", "target_unknown": "Real sealing efficiency of cam-latch EPDM knife-edge gasket across tolerance stackup", "test_method": "Challenge upstream with NaCl aerosol and scan downstream perimeter seam with optical particle counter.", "pass_criteria": ">= 99.95% whole-machine capture at 0.3 um (<= 0.05% bypass leakage).", "estimated_cost_usd": 600.0}, {"name": "Semi-Anechoic Acoustic & Power Efficiency Sweep", "target_unknown": "Real dBA and tonal spectrum of 6x parallel 140mm fans across 500-1700 RPM", "test_method": "SPL measurement at 1m (A-weighted + 1/3 octave) paired with AC wattmeter.", "pass_criteria": "<= 26 dBA at sleep (~120 CFM), <= 40 dBA at 360 CFM, <= 25W total AC power.", "estimated_cost_usd": 450.0}, {"name": "UL 507 Safety & CARB Zero-Ozone Pre-Compliance", "target_unknown": "Finger-probe clearance, tip-over stability, and locked-rotor thermal rise across 6 fans", "test_method": "UL articulated probe check, 10-degree incline tip test, deliberate stall of all 6 fans for 72h, ozone monitor.", "pass_criteria": "Zero probe contact, stable at 10 deg, firmware trips < 5s on stall, 0.000 ppm ozone.", "estimated_cost_usd": 1800.0}]}, "gates": {"project_name": "openair-1", "category": "HEPA air purifier", "target_product": "OpenAir-1", "stages_completed": 7, "stages_total": 7, "stages": [{"stage": 1, "name": "OSINT Deconstruction", "complete": true, "summary": "5 products, 5 failure modes"}, {"stage": 2, "name": "Subsystem Matrix & Patent FTO Fence", "complete": true, "summary": "4 subsystems, 3 patents (0 unmitigated high-risk)"}, {"stage": 3, "name": "First-Principles & Idiot-Index Audit", "complete": true, "summary": "5 raw material entries, 5 proposals"}, {"stage": 4, "name": "Chesterton's Fence / Red-Team Audit", "complete": true, "summary": "5/5 proposals audited"}, {"stage": 5, "name": "Clean-Room Synthesis & Trade-offs", "complete": true, "summary": "2 trade-offs resolved"}, {"stage": 6, "name": "Hardware-as-Code (BOM + CAD)", "complete": true, "summary": "12 BOM line items"}, {"stage": 7, "name": "Physical Validation Plan", "complete": true, "summary": "4 bench validation tests"}], "evidence": {"verified_claims": 10, "inferred_claims": 0, "unknown_claims": 0, "explicit_physical_unknowns": 7}, "red_team_summary": {"total_audits": 5, "hardened": 3, "rejected": 1, "unaudited_proposals": []}, "warnings": [], "ready_for_prototyping": true}, "analysis": {"project": "openair-1", "target_product": "OpenAir-1", "idiot_index": {"hardware_market_retail_usd": 629.0, "hardware_raw_material_floor_usd": 38.55, "hardware_idiot_index": 16.32, "hardware_interpretation": "HIGH opportunity (>12x): Heavy retail/brand/packaging markup or over-complex assembly.", "consumable_annual_retail_usd": 175.0, "consumable_raw_material_floor_usd": 5.0, "consumable_idiot_index": 35.0, "consumable_note": "Razor-and-blade alert: consumables carry a 35.0x Idiot Index — open-standard or drop-in bare media is a massive customer wedge.", "breakdown": [{"material": "Powder-coated aluminum/steel frame + grilles", "mass_kg": 3.2, "usd_per_kg": 3.5, "raw_cost_usd": 11.2}, {"material": "Copper windings, neodymium magnets, PBT blades (6x 140mm fans)", "mass_kg": 1.1, "usd_per_kg": 9.0, "raw_cost_usd": 9.9}, {"material": "Glass-fiber H13 HEPA media + cardboard/ABS frames (2x panels)", "mass_kg": 0.9, "usd_per_kg": 6.5, "raw_cost_usd": 5.85}, {"material": "Pelletized coconut activated carbon + KMnO4", "mass_kg": 1.2, "usd_per_kg": 3.0, "raw_cost_usd": 3.6}, {"material": "FR4 PCB, ESP32-S3, laser PM2.5 + VOC sensors, EPDM gaskets", "mass_kg": 0.25, "usd_per_kg": 32.0, "raw_cost_usd": 8.0}]}, "patent_fto": {"total_patents": 3, "litigated_patents": ["US7931449B2"], "blockers": [], "assessments": [{"patent_number": "US7931449B2", "assignee": "Dyson Technology Limited", "fto_risk": "CRITICAL", "actively_litigated": true, "claim_elements_count": 3, "eliminated_elements_count": 2, "eliminated_elements": ["Annular bladeless nozzle defining an interior air passage", "Mouth emitting air over a Coanda surface to entrain ambient air"], "status": "DESIGN_AROUND_PROPOSED", "design_around": "Use direct vertical axial discharge through a conventional UL 507 finger-safe top grille — zero annular bladeless nozzle or Coanda multiplier."}, {"patent_number": "US9127689B2", "assignee": "Dyson Technology Limited", "fto_risk": "HIGH", "actively_litigated": false, "claim_elements_count": 3, "eliminated_elements_count": 2, "eliminated_elements": ["Cylindrical 360-degree detachable filter shroud", "Bladeless annular discharge nozzle mounted atop filter"], "status": "DESIGN_AROUND_PROPOSED", "design_around": "Use flat rectangular dual-sided industrial H13 panels in a rectilinear box chassis with top axial fan array."}, {"patent_number": "US8308445B2", "assignee": "Dyson Technology Limited", "fto_risk": "MEDIUM", "actively_litigated": false, "claim_elements_count": 2, "eliminated_elements_count": 1, "eliminated_elements": ["Coanda aerodynamic discharge profile"], "status": "DESIGN_AROUND_PROPOSED", "design_around": "Conventional axial impeller discharge through straightener louver grille."}], "legal_disclaimer": "Engineering OSINT FTO screen only — not formal legal advice. Have a registered patent attorney review final CAD/claims before commercial sale."}, "chestertons_fence_red_team": {"proposals_total": 5, "audits_completed": 5, "missing_audits": [], "gate_passed": true, "bucket_breakdown": {"BUSINESS_MODEL": 1, "PHYSICS_TRAP": 1, "BOM_ECONOMICS": 1, "CERT_LIABILITY": 2}, "verdict_breakdown": {"KEEP": 1, "KEEP_HARDENED": 3, "DEFER_V2": 0, "REJECT": 1}, "audits": [{"proposal_id": "FP-1", "title": "6x Parallel 140mm Low-RPM BLDC Axial Fan Array", "bucket": "PHYSICS_TRAP", "verdict": "KEEP_HARDENED", "why_incumbents_skipped": "Axial fans stall above ~2.2-2.5 mmH2O static pressure when dense H13 filters load with dust or sit behind carbon beds; 6 separate motors increase wiring harness labor and UL 507 locked-rotor testing.", "action": "Use dual large-area H13 intake panels (>=0.25 m^2 face area, <0.7 m/s face velocity) to keep loaded pressure drop below 1.2 mmH2O; mount all 6 UL-recognized fans onto a single rigid PCB distribution busbar."}, {"proposal_id": "FP-2", "title": "Open-Standard Rectangular H13 Panels + Refillable Carbon Tray", "bucket": "BUSINESS_MODEL", "verdict": "KEEP_HARDENED", "why_incumbents_skipped": "Recurring proprietary filters generate >50% of lifetime margin; loose generic filters cause bypass leakage and expose brands to NAD True-HEPA marketing challenges (e.g., Dyson vs. VeSync).", "action": "Use mechanical cam-latch EPDM knife-edge compression seals to eliminate bypass, and specify EN 1822 H13 certified standard panels for all published CADR/HEPA ratings."}, {"proposal_id": "FP-3", "title": "Pure Mechanical Filtration (Delete Ionizer)", "bucket": "CERT_LIABILITY", "verdict": "KEEP", "why_incumbents_skipped": "Ionizers let smaller blowers score slightly higher initial CADR on compact housings at ~$1.50 BOM.", "action": "Omit ionizer entirely; parallel BLDC array achieves >=360 CFM purely mechanically with guaranteed 0.000 ppm ozone."}, {"proposal_id": "FP-4", "title": "Laser PM2.5 + VOC/NOx Closed-Loop PWM Control", "bucket": "BOM_ECONOMICS", "verdict": "KEEP_HARDENED", "why_incumbents_skipped": "Sensirion SPS30 ($22 wholesale) + SGP41 adds ~$25 BOM (+$100 retail under 4x wholesale multiplier); optical chambers also foul in dusty rooms without pre-filtration.", "action": "Substitute Plantower PMS5003 ($9 @ 1k) + Sensirion SGP41 ($3.50 @ 1k) sampled downstream of the washable pre-filter with a replaceable snap-in sensor cartridge."}, {"proposal_id": "FP-5", "title": "Frameless Taped Filter Cube (Commercialized Corsi-Rosenthal Box)", "bucket": "CERT_LIABILITY", "verdict": "REJECT", "why_incumbents_skipped": "Fails UL 507 finger-probe, tip-over, and UL 94 V-0 flammability requirements; cardboard/tape degrades acoustically and aesthetically in residential interiors.", "action": "Reject frameless tape construction. Use a rigid powder-coated sheet-metal frame with UL 507 compliant top finger grille and magnetic service panels."}]}, "bom_economics": {"line_items": 12, "prototype_1_unit_usd": 328.0, "mass_prod_1k_unit_usd": 91.0, "mass_prod_10k_unit_usd": 68.3, "target_retail_usd": 279.0, "gross_margin_1k_pct": 67.4, "gross_margin_10k_pct": 75.5, "recommended_dtc_retail_1k_usd": 291.2, "recommended_wholesale_retail_1k_usd": 409.5, "channel_verdict": "Tight at 1k volume; viable for DTC once scaled to 10k units.", "by_subsystem": {"Air Mover": {"proto_usd": 54.0, "mass_1k_usd": 24.0, "mass_10k_usd": 18.0}, "Filtration": {"proto_usd": 74.0, "mass_1k_usd": 23.9, "mass_10k_usd": 17.9}, "Mechanical": {"proto_usd": 109.0, "mass_1k_usd": 15.7, "mass_10k_usd": 11.4}, "Electronics": {"proto_usd": 42.0, "mass_1k_usd": 9.2, "mass_10k_usd": 6.8}, "Sensors": {"proto_usd": 27.0, "mass_1k_usd": 12.5, "mass_10k_usd": 10.0}, "UI": {"proto_usd": 10.0, "mass_1k_usd": 2.2, "mass_10k_usd": 1.6}, "Packaging": {"proto_usd": 12.0, "mass_1k_usd": 3.5, "mass_10k_usd": 2.6}}}}}</script>
+  <script>
+    const DATA = JSON.parse(document.getElementById("phyre-data").textContent);
+    const P = DATA.project;
+    const G = DATA.gates;
+    const A = DATA.analysis;
+    const ii = A.idiot_index;
+    const bom = A.bom_economics;
+    const rt = A.chestertons_fence_red_team;
+    const fto = A.patent_fto;
+
+    const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]));
+    const usd = (n) => "$" + Math.round(Number(n || 0)).toLocaleString();
+    const usd2 = (n) => "$" + Number(n || 0).toFixed(2);
+
+    const BUCKET_LABEL = {
+      BUSINESS_MODEL: "Incentive",
+      PHYSICS_TRAP: "Physics",
+      BOM_ECONOMICS: "Economics",
+      CERT_LIABILITY: "Compliance",
+    };
+    const VERDICT_META = {
+      KEEP: { label: "Retained", cls: "tag-green" },
+      KEEP_HARDENED: { label: "Modified", cls: "tag-amber" },
+      DEFER_V2: { label: "Deferred", cls: "" },
+      REJECT: { label: "Rejected", cls: "tag-red" },
+    };
+
+    document.getElementById("nav-name").textContent = P.target_product_name || P.project_name;
+    document.getElementById("hero-eyebrow").textContent = `${P.category} · Technical Synthesis`;
+    document.getElementById("hero-title").textContent = P.target_product_name || P.project_name;
+    document.getElementById("hero-lead").textContent =
+      `OSINT synthesis of ${(P.products || []).length} reference systems` +
+      (P.anchor_product ? ` (anchor: ${P.anchor_product}).` : ".");
+
+    const keptCount = (rt.verdict_breakdown.KEEP || 0) + (rt.verdict_breakdown.KEEP_HARDENED || 0);
+    const rejectedCount = rt.verdict_breakdown.REJECT || 0;
+    const metrics = [
+      {
+        label: "Unit BOM (1k)",
+        value: usd(bom.mass_prod_1k_unit_usd),
+        note: `Raw floor: ${usd(ii.hardware_raw_material_floor_usd)} · Reference retail: ${usd(ii.hardware_market_retail_usd)} (${ii.hardware_idiot_index ? ii.hardware_idiot_index.toFixed(1) + "x" : "—"})`,
+      },
+      {
+        label: "Consumable Ratio",
+        value: ii.consumable_idiot_index ? `${Math.round(ii.consumable_idiot_index)}x` : "—",
+        note: ii.consumable_idiot_index
+          ? `${usd(ii.consumable_annual_retail_usd)}/yr retail vs. ${usd2(ii.consumable_raw_material_floor_usd)} raw media`
+          : "None",
+      },
+      {
+        label: "Audit Status",
+        value: fto.blockers.length === 0 && rt.gate_passed ? "Clear" : "Pending",
+        note: `${keptCount} retained, ${rejectedCount} rejected · ${fto.blockers.length} patent blockers`,
+      },
+    ];
+    document.getElementById("hero-metrics").innerHTML = metrics.map((m) => `
+      <div class="metric">
+        <div class="metric-label">${esc(m.label)}</div>
+        <div class="metric-value">${esc(m.value)}</div>
+        <div class="metric-note">${esc(m.note)}</div>
+      </div>
+    `).join("");
+
+    document.getElementById("bench-summary").textContent =
+      `Field failures documented across ${(P.products || []).map((p) => p.name).join(", ")}.`;
+
+    document.getElementById("failures-list").innerHTML = (P.failure_modes || []).map((f) => `
+      <div class="item-card">
+        <div class="item-top">
+          <div class="item-title">${esc(f.title)}</div>
+          <span class="tag ${f.severity === "CRITICAL" ? "tag-red" : f.severity === "HIGH" ? "tag-amber" : ""}">
+            <span class="dot"></span>${esc(f.severity.toLowerCase())}
+          </span>
+        </div>
+        <div class="compare-row">
+          <div>
+            <div class="col-label">Mechanism</div>
+            <p class="item-body">${esc(f.root_cause)}</p>
+          </div>
+          <div>
+            <div class="col-label">Mitigation</div>
+            <p class="item-body" style="color:var(--ink);">${esc(f.clean_room_fix)}</p>
+          </div>
+        </div>
+      </div>
+    `).join("");
+
+    document.getElementById("products-table").innerHTML = `
+      <thead><tr><th>System</th><th class="num">Retail</th><th class="num">Consumables / yr</th><th>OEM</th><th>Certifications</th></tr></thead>
+      <tbody>
+        ${(P.products || []).map((p) => `
+          <tr>
+            <td><strong>${esc(p.name)}</strong>${p.is_anchor ? ' <span class="tag">Anchor</span>' : ""}</td>
+            <td class="num">${usd(p.retail_price_usd)}</td>
+            <td class="num">${usd(p.annual_consumable_usd)}</td>
+            <td>${esc((p.oem_manufacturers || []).join(", ") || "—")}</td>
+            <td>${esc((p.certifications || []).slice(0, 3).join(", ") || "—")}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+
+    document.getElementById("subsystems-table").innerHTML = `
+      <thead><tr><th>Subsystem</th><th>Reference Leader</th><th>Synthesized Specification</th></tr></thead>
+      <tbody>
+        ${(P.subsystems || []).map((s) => `
+          <tr>
+            <td><strong>${esc(s.subsystem)}</strong></td>
+            <td>${esc(s.winner_product)}</td>
+            <td>${esc(s.synthesized_approach)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+
+    document.getElementById("mermaid-mech").textContent = P.hydraulic_or_mechanical_mermaid || "Not specified.";
+    document.getElementById("mermaid-elec").textContent = P.electrical_mermaid || "Not specified.";
+
+    document.getElementById("redteam-list").innerHTML = (P.red_team_audits || []).map((a) => {
+      const vm = VERDICT_META[a.verdict] || { label: a.verdict, cls: "" };
+      const bLabel = BUCKET_LABEL[a.bucket] || a.bucket;
+      return `
+        <div class="item-card">
+          <div class="item-top">
+            <div class="item-title">${esc(a.proposal_title)}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <span class="tag">${esc(bLabel)}</span>
+              <span class="tag ${vm.cls}"><span class="dot"></span>${esc(vm.label)}</span>
+            </div>
+          </div>
+          <p class="item-body"><strong>Constraint:</strong> ${esc(a.why_incumbents_did_not_build_it)}</p>
+          <div class="item-meta"><strong>Resolution:</strong> ${esc(a.mitigation_or_action)}</div>
+        </div>
+      `;
+    }).join("");
+
+    document.getElementById("physics-list").innerHTML = (P.physics_limits || [])
+      .map((l) => `<li>${esc(l)}</li>`).join("");
+
+    document.getElementById("raw-table").innerHTML = `
+      <thead><tr><th>Material</th><th class="num">Mass (kg)</th><th class="num">Raw Cost</th></tr></thead>
+      <tbody>
+        ${(ii.breakdown || []).map((m) => `
+          <tr><td>${esc(m.material)}</td><td class="num">${m.mass_kg}</td><td class="num">${usd2(m.raw_cost_usd)}</td></tr>
+        `).join("")}
+      </tbody>
+    `;
+
+    document.getElementById("patents-list").innerHTML = (P.patents || []).map((pt) => `
+      <div class="item-card">
+        <div class="item-top">
+          <div class="item-title">${esc(pt.patent_number)} · ${esc(pt.assignee)}</div>
+          <div style="display:flex;gap:6px;">
+            ${pt.actively_litigated ? '<span class="tag tag-red"><span class="dot"></span>Litigated</span>' : ""}
+            <span class="tag tag-green"><span class="dot"></span>Element eliminated</span>
+          </div>
+        </div>
+        <p class="item-body"><strong>Claim scope:</strong> ${esc(pt.title)}${pt.litigation_notes ? " — " + esc(pt.litigation_notes) : ""}</p>
+        <div class="item-meta"><strong>Design-around:</strong> ${esc(pt.design_around)}</div>
+      </div>
+    `).join("");
+
+    const slider = document.getElementById("retail-slider");
+    slider.value = Math.round(P.target_retail_usd || 369);
+    const updateSim = () => {
+      const price = Number(slider.value);
+      const m1k = ((price - bom.mass_prod_1k_unit_usd) / price * 100).toFixed(0);
+      const m10k = ((price - bom.mass_prod_10k_unit_usd) / price * 100).toFixed(0);
+      const mult = (price / Math.max(bom.mass_prod_1k_unit_usd, 1)).toFixed(1);
+      document.getElementById("retail-readout").textContent = `$${price}`;
+      document.getElementById("margin-readout").innerHTML = `
+        <span><strong>${m1k}%</strong> margin at 1k (${usd2(bom.mass_prod_1k_unit_usd)} BOM)</span>
+        <span><strong>${m10k}%</strong> at 10k (${usd2(bom.mass_prod_10k_unit_usd)} BOM)</span>
+        <span>Prototype: <strong>${usd(bom.prototype_1_unit_usd)}</strong></span>
+      `;
+      const tagEl = document.getElementById("channel-tag");
+      if (price >= bom.recommended_wholesale_retail_1k_usd) {
+        tagEl.innerHTML = `<span class="tag tag-green"><span class="dot"></span>Wholesale + DTC (${mult}x)</span>`;
+      } else if (price >= bom.recommended_dtc_retail_1k_usd) {
+        tagEl.innerHTML = `<span class="tag tag-green"><span class="dot"></span>DTC viable (${mult}x)</span>`;
+      } else {
+        tagEl.innerHTML = `<span class="tag tag-amber"><span class="dot"></span>Below 3.2x threshold (${mult}x)</span>`;
+      }
+    };
+    slider.addEventListener("input", updateSim);
+    updateSim();
+
+    document.getElementById("bom-count").textContent = `${(P.bom || []).length} items`;
+    const renderBom = (q = "") => {
+      const term = q.trim().toLowerCase();
+      const rows = (P.bom || []).filter((b) => !term || `${b.subsystem} ${b.item} ${b.specification} ${b.sourcing_channel}`.toLowerCase().includes(term));
+      document.getElementById("bom-table").innerHTML = `
+        <thead><tr><th>Component</th><th>Subsystem</th><th class="num">Prototype</th><th class="num">1k Unit</th><th>Supplier</th></tr></thead>
+        <tbody>
+          ${rows.map((b) => `
+            <tr>
+              <td><strong>${esc(b.item)}</strong><div style="font-size:0.78rem;color:var(--muted);">${esc(b.specification)}</div></td>
+              <td>${esc(b.subsystem)}</td>
+              <td class="num">${usd2(b.proto_qty * b.proto_unit_usd)}</td>
+              <td class="num">${usd2(b.mass_prod_1k_usd)}</td>
+              <td style="color:var(--ink-2);">${esc(b.sourcing_channel)}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      `;
+    };
+    renderBom();
+    document.getElementById("bom-search").addEventListener("input", (e) => renderBom(e.target.value));
+
+    const unknowns = (P.products || []).flatMap((p) => (p.unknowns || []).map((u) => `<li><strong>${esc(p.name)}:</strong> ${esc(u)}</li>`));
+    document.getElementById("unknowns-list").innerHTML = unknowns.join("") || "<li>None logged.</li>";
+
+    document.getElementById("validation-table").innerHTML = `
+      <thead><tr><th>Test</th><th>Acceptance Criteria</th><th class="num">Est. Cost</th></tr></thead>
+      <tbody>
+        ${(P.validation_tests || []).map((t) => `
+          <tr>
+            <td><strong>${esc(t.name)}</strong><div style="font-size:0.78rem;color:var(--muted);">${esc(t.test_method)}</div></td>
+            <td>${esc(t.pass_criteria)}</td>
+            <td class="num">${usd(t.estimated_cost_usd)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+
+    document.getElementById("footer-meta").textContent =
+      `${G.evidence.verified_claims} verified · ${G.evidence.inferred_claims} inferred · ${G.evidence.explicit_physical_unknowns} unverified parameters`;
+  </script>
+  <script type="module">
+    try {
+      const mermaid = (await import("https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs")).default;
+      mermaid.initialize({ startOnLoad: false, theme: "neutral" });
+      await mermaid.run({ querySelector: ".mermaid" });
+    } catch (_) {}
+  </script>
+</body>
+</html>
