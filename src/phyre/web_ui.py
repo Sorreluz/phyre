@@ -831,9 +831,8 @@ def render_dashboard_html(project: PhysicalProject) -> str:
 
     <section id="build-guide">
       <h2>Step-by-Step Prototype Build Guide</h2>
-      <p class="section-desc">Visual assembly directions, interactive 3D frame, wiring diagram, direct part links, and one-click local build actions.</p>
+      <p class="section-desc">Everything required to assemble, wire, and verify a desk prototype—shown directly in order.</p>
 
-      <div class="action-bar" id="action-bar"></div>
       <div class="action-status" id="action-status"></div>
 
       <div class="ikea-step">
@@ -848,17 +847,22 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       </div>
 
       <div class="ikea-step">
-        <div class="ikea-step-head">
-          <span class="step-circle">2</span>
-          <div>
-            <h3 class="step-heading">Cut &amp; assemble the outer frame (Interactive 3D Preview)</h3>
-            <p class="step-sub" id="step2-sub"></p>
+        <div class="ikea-step-head" style="justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <span class="step-circle">2</span>
+            <div>
+              <h3 class="step-heading">Cut &amp; assemble the outer frame</h3>
+              <p class="step-sub" id="step2-sub"></p>
+            </div>
           </div>
+          <button class="btn-secondary" type="button" id="step2-action-btn" style="padding:6px 12px;font-size:0.78rem;"></button>
         </div>
-        <div class="canvas-wrap">
+        <div class="canvas-wrap" style="margin-bottom:14px;">
           <canvas id="viewer-3d" width="680" height="310"></canvas>
-          <div class="viewer-hint">Drag horizontally or vertically to rotate the 3D frame · Exact outer dimensions shown in millimeters</div>
+          <div class="viewer-hint">Drag to rotate the 3D frame · Outer dimensions shown in millimeters</div>
         </div>
+        <div class="col-label" style="margin-bottom:8px;">Panel Cut Sheet</div>
+        <div class="table-wrap"><table id="cutsheet-table"></table></div>
       </div>
 
       <div class="ikea-step">
@@ -874,16 +878,19 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       </div>
 
       <div class="ikea-step">
-        <div class="ikea-step-head">
-          <span class="step-circle">4</span>
-          <div>
-            <h3 class="step-heading">Upload controller program &amp; run safety checks</h3>
-            <p class="step-sub">Plug the microcontroller board into your computer, upload the starter program, and verify each bench test before continuous operation.</p>
+        <div class="ikea-step-head" style="justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <span class="step-circle">4</span>
+            <div>
+              <h3 class="step-heading">Program the controller &amp; run safety checks</h3>
+              <p class="step-sub">Connect the microcontroller board by cable, upload the controller program, and verify every rule below.</p>
+            </div>
           </div>
+          <button class="btn-secondary" type="button" id="step4-action-btn" style="padding:6px 12px;font-size:0.78rem;"></button>
         </div>
         <ol class="unknown-list" id="firmware-steps-list" style="margin-bottom:14px;"></ol>
         <details style="margin-top:8px;">
-          <summary><span>Inspect raw starter files (controller code &amp; 3D script)</span></summary>
+          <summary><span>View starter code &amp; 3D script</span></summary>
           <div class="details-body">
             <div class="code-head">
               <div class="col-label" style="margin:0;">Starter Microcontroller Code (firmware_starter.cpp)</div>
@@ -1190,32 +1197,18 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       }}
     }};
 
-    const actionBar = document.getElementById("action-bar");
+    const step2Btn = document.getElementById("step2-action-btn");
+    const step4Btn = document.getElementById("step4-action-btn");
     if (isLocalServer) {{
-      actionBar.innerHTML = `
-        <button class="btn-primary" type="button" data-action="compile">Generate Build Files Locally</button>
-        <button class="btn-secondary" type="button" data-action="export_3d">Build 3D Model File</button>
-        <button class="btn-secondary" type="button" data-action="flash_board">Upload to Controller Board</button>
-        <button class="btn-secondary" type="button" data-action="open_folder">Open Project Folder</button>
-      `;
-      actionBar.querySelectorAll("button").forEach((btn) =>
-        btn.addEventListener("click", () => runLocalAction(btn.dataset.action, btn))
-      );
+      step2Btn.textContent = "Build 3D file";
+      step2Btn.addEventListener("click", () => runLocalAction("export_3d", step2Btn));
+      step4Btn.textContent = "Upload to board";
+      step4Btn.addEventListener("click", () => runLocalAction("flash_board", step4Btn));
     }} else {{
-      actionBar.innerHTML = `
-        <button class="btn-primary" type="button" id="dl-all-btn">Export Prototype Pack</button>
-        <button class="btn-secondary" type="button" id="dl-firmware-btn">Export Controller Program</button>
-        <button class="btn-secondary" type="button" id="dl-cad-btn">Export 3D Frame Script</button>
-        <button class="btn-secondary" type="button" id="dl-bom-btn">Export Shopping List</button>
-      `;
-      document.getElementById("dl-firmware-btn").addEventListener("click", () => triggerDownload(`${{slug}}_controller.ino`, BF.firmware_cpp || ""));
-      document.getElementById("dl-cad-btn").addEventListener("click", () => triggerDownload(`${{slug}}_enclosure_3d.py`, BF.cad_python || ""));
-      document.getElementById("dl-bom-btn").addEventListener("click", () => triggerDownload(`${{slug}}_shopping_list.csv`, buildShoppingCsv(), "text/csv;charset=utf-8"));
-      document.getElementById("dl-all-btn").addEventListener("click", () => {{
-        triggerDownload(`${{slug}}_shopping_list.csv`, buildShoppingCsv(), "text/csv;charset=utf-8");
-        setTimeout(() => triggerDownload(`${{slug}}_controller.ino`, BF.firmware_cpp || ""), 200);
-        setTimeout(() => triggerDownload(`${{slug}}_enclosure_3d.py`, BF.cad_python || ""), 400);
-      }});
+      step2Btn.textContent = "Save 3D script";
+      step2Btn.addEventListener("click", () => triggerDownload(`${{slug}}_enclosure_3d.py`, BF.cad_python || ""));
+      step4Btn.textContent = "Save controller file";
+      step4Btn.addEventListener("click", () => triggerDownload(`${{slug}}_controller.ino`, BF.firmware_cpp || ""));
     }}
 
     // Step 1: Grouped IKEA parts layout with direct Buy links
@@ -1242,6 +1235,47 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     const fanCount = fanCountMatch ? Number(fanCountMatch[1]) : 0;
     const fanDia = fanCountMatch ? Number(fanCountMatch[2]) : 0;
     const hasSidePanels = (P.bom || []).some((b) => b.proto_qty >= 2 && /filter|panel/i.test(b.item + " " + b.specification));
+
+    // IKEA-style Panel Cut Sheet right beneath the 3D preview
+    const cutPanels = [
+      {{
+        part: "Top Plate",
+        qty: 1,
+        size: `${{enc.width_mm}} × ${{enc.depth_mm}} × ${{enc.wall_mm}} mm`,
+        cutouts: fanCount >= 2 ? `${{fanCount}} circular openings (${{fanDia}} mm diameter) + corner mounting holes` : "Top access and control bezel opening",
+      }},
+      {{
+        part: "Left & Right Side Panels",
+        qty: 2,
+        size: `${{enc.depth_mm}} × ${{enc.height_mm}} × ${{enc.wall_mm}} mm`,
+        cutouts: hasSidePanels ? "Filter intake bay opening + perimeter gasket flange" : "Solid structural side walls",
+      }},
+      {{
+        part: "Front & Back Panels",
+        qty: 2,
+        size: `${{enc.width_mm}} × ${{enc.height_mm}} × ${{enc.wall_mm}} mm`,
+        cutouts: "Magnetic service access panel + rear power entry notch",
+      }},
+      {{
+        part: "Base Plate",
+        qty: 1,
+        size: `${{enc.width_mm}} × ${{enc.depth_mm}} × ${{enc.wall_mm}} mm`,
+        cutouts: "4 rubber-foot mounting holes + internal controller board standoffs",
+      }},
+    ];
+    document.getElementById("cutsheet-table").innerHTML = `
+      <thead><tr><th>Panel</th><th class="num">Qty</th><th>Dimensions</th><th>Cutouts &amp; Features</th></tr></thead>
+      <tbody>
+        ${{cutPanels.map((c) => `
+          <tr>
+            <td><strong>${{esc(c.part)}}</strong></td>
+            <td class="num">${{c.qty}}</td>
+            <td style="white-space:nowrap;">${{esc(c.size)}}</td>
+            <td style="color:var(--ink-2);">${{esc(c.cutouts)}}</td>
+          </tr>
+        `).join("")}}
+      </tbody>
+    `;
 
     const canvas = document.getElementById("viewer-3d");
     const ctx = canvas.getContext("2d");
