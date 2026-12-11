@@ -56,13 +56,18 @@ Every Stage 3 proposal MUST pass `phyre_red_team_audit` before entering the spec
 ### Stage 7: Autonomous Prototype Execution & IKEA-Style Modular Build Manual
 Drive every software, sourcing, and documentation step automatically without asking the human to copy prompts or press workflow buttons:
 1. Record bench tests closing Stage 1 physical unknowns via `phyre_record_validation_test`.
-2. **Verify atomic parts & live product pages (zero bundled or fake search links):**
+2. **Verify atomic parts, live product pages & datasheet mating interfaces (zero bundled or unverified links):**
    - Put **one real physical item per row** in `phyre_record_bom_item`, assigning a unique IKEA part code (`P01`, `P02`… for `off_the_shelf` parts; `C01`, `C02`… for `custom_fabricated` items made from CAD/PCB files).
-   - For every `off_the_shelf` item, verify a **real live distributor product page URL** (never `/search`, `/s?k=`, `/result?keywords=`, or bare homepages) and its **real current single-unit price** and voltage/compatibility before finalizing.
+   - For every `off_the_shelf` item, verify a **real live distributor product page URL** (never `/search`, `/s?k=`, `/result?keywords=`, or bare homepages) and its **real current single-unit price**.
+   - **Mandatory Datasheet Mating Gate (before writing assembly steps or generating illustrations):** Pull the official manufacturer datasheet for every power supply, motor, pump, valve, bearing, and microcontroller and explicitly record its mating specs in `specification`:
+     - Power supplies: rated voltage (`DC` vs `AC`), wattage, and **exact output plug** (e.g., `5.5x2.1mm barrel`, `6-pin Molex Mini-Fit`, `4-pin DIN`, `screw terminal`) — and add the matching receptacle to the carrier board or parts list.
+     - Motors & bearings: **exact shaft diameter & length**, **body length**, and **bearing inner bore** (if shaft diameter != bearing bore or shaft is shorter than the stacked bearings + carrier, add a shaft coupling + machined spindle shaft and verify total coaxial stackup fits inside the frame depth).
+     - Fluid parts: **exact port diameter & thread/push-fit standard** (plus `DC` vs `AC` coil voltage on valves/pumps — reject `VAC` coils on `VDC` supplies).
+     - Microcontrollers: exact silicon variant (e.g., `ESP32-S3-N8R8` octal memory) so PhyRE assigns only silicon-safe pins and passes the automated pin-safety gate.
 3. **Author IKEA-style modular subassembly instructions (`phyre_record_assembly_module`):**
    - Split the build into standalone subassemblies (`M1`, `M2`, `M3`, …) that the human builds one module at a time on their desk, followed by a `FINAL` integration module (`is_final_integration=true`) showing how the completed modules (`[M1] + [M2] + [M3]`) join together.
    - Each step inside a module must contain **only 1–2 concrete actions**, list the exact part codes grabbed for that step (`["P01 x1", "P06 x4"]`), include a `zoom_detail` describing tight mechanical/wiring alignment, and include a `dont_do` warning (IKEA red-X mistake prevention) before the mistake can happen.
-4. Run `phyre_check_compliance` (`strict=true`) to verify zero forbidden binary files, 100% cited `VERIFIED` claims, zero geometry errors, and passing patent/constraint gates.
+4. **Hard Verification Gate BEFORE generating visuals:** Run `phyre_analyze_project` and `phyre_check_compliance` (`strict=true`). Confirm **zero physical/mating errors, zero datasheet-interface warnings, and passing enclosure/firmware compiler + MCU pin-safety checks** before generating renders or IKEA module illustrations (so wrong plugs, mismatched shafts, or unsafe pins are never baked into visual drawings).
 5. Run `phyre_compile_dossier` to emit `DOSSIER.md`, `bom_should_cost.csv`, `cad_starter.py`, `wiring_guide.csv`, `firmware_starter.cpp`, `ENGINE_IMPROVEMENTS.md`, and the visual human Build Manual (`dashboard.html`).
 6. **Industrial design & IKEA module illustrations:** Generate:
    - A studio concept render (`renders/concept_render.png` or `.jpg`) and exploded assembly illustration (`renders/exploded_render.png` or `.jpg`), AND

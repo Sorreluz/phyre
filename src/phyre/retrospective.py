@@ -129,7 +129,18 @@ def audit_engine_gaps(project: PhysicalProject, workspace: Path | None = None) -
                     "severity": "HIGH",
                     "summary": f"Physical or interface-mating check failed ({issue['check']}).",
                     "evidence": f"{issue['component']}: {issue['message']}",
-                    "proposed_fix": "Resolve the mismatched physical dimension, voltage, port size, or part reference before ordering.",
+                    "proposed_fix": "Resolve the mismatched physical dimension, voltage, connector, shaft/bearing bore, port size, or part reference before ordering.",
+                }
+            )
+        elif issue.get("check") in ("datasheet_interface_completeness", "axial_stackup_clearance"):
+            gaps.append(
+                {
+                    "id": f"physics_warning_{issue['check']}",
+                    "area": "workspace/project.json",
+                    "severity": "MEDIUM",
+                    "summary": f"Datasheet interface or axial clearance warning ({issue['check']}).",
+                    "evidence": f"{issue['component']}: {issue['message']}",
+                    "proposed_fix": "Verify exact manufacturer datasheet mating specs (shaft diameter/length, bearing bore, power plug, axial stackup) and record them in BOM specifications.",
                 }
             )
 

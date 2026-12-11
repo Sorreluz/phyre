@@ -68,7 +68,7 @@ class TestPhysicsAndMaterials(unittest.TestCase):
         proj.enclosure = EnclosureDimensions(width_mm=450.0, depth_mm=340.0, height_mm=460.0, wall_mm=1.2)
         proj.validation_tests[-1].pass_criteria = ">= 250 CFM loaded airflow"
         proj.bom.append(
-            BOMItem("Electronics", "External Power Adapter", "24V 2.5A (60W)", 1, 14.0, 3.4)
+            BOMItem("Electronics", "External Power Adapter", "24V 2.5A (60W), 5.5x2.1mm barrel plug", 1, 14.0, 3.4)
         )
         res_fixed = run_physical_sanity_checks(proj)
         self.assertTrue(res_fixed["passed"])
@@ -213,7 +213,7 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             BOMItem("Fluidics", "24V Auto-Flush Solenoid Valve", "24V (6W) normally closed", 1, 12.0, 4.5, 3.2, "DigiKey", part_number="SYNTH-SOL-24", order_url="https://example.com/sol"),
             BOMItem("Fluidics", "Silicone Tubing & Fittings", "Food-grade 1/4-in tube", 1, 10.0, 3.0, 2.0, "McMaster-Carr", part_number="SYNTH-TUBE-04", order_url="https://example.com/tube"),
             BOMItem("Electronics", "Controller + 24V Pump/Solenoid Driver Board (ESP32)", "2-layer board", 1, 28.0, 8.0, 5.5, "JLCPCB", part_number="SYNTH-MCU-1", order_url="https://example.com/mcu"),
-            BOMItem("Electronics", "External 24V 3A (72W) Power Adapter", "24V 72W UL Class II", 1, 16.0, 4.5, 3.5, "DigiKey", part_number="SYNTH-PSU-72", order_url="https://example.com/psu"),
+            BOMItem("Electronics", "External 24V 3A (72W) Power Adapter", "24V 72W UL Class II, 5.5x2.1mm barrel plug", 1, 16.0, 4.5, 3.5, "DigiKey", part_number="SYNTH-PSU-72", order_url="https://example.com/psu"),
             BOMItem("Sensors", "Optical Vessel & Conductivity Sensors", "3.3V digital + analog", 1, 18.0, 6.0, 4.0, "DigiKey", part_number="SYNTH-SEN-1", order_url="https://example.com/sen"),
             BOMItem("Vessel", "1.8 L Borosilicate Carafe", "1.8 L clean carafe", 1, 20.0, 7.0, 5.0, "OEM", part_number="SYNTH-CARAFE-18", order_url="https://example.com/carafe"),
             BOMItem("Vessel", "3.6 L Dual-Chamber Rear Tank", "3.6 L feed/reject tank", 1, 25.0, 8.0, 5.0, "OEM", part_number="SYNTH-TANK-36", order_url="https://example.com/tank"),
@@ -390,7 +390,7 @@ class TestPhysicsAndMaterials(unittest.TestCase):
 
         # 2. Aligning voltages, ports, part references, and fasteners clears all mating issues
         proj.bom = [
-            BOMItem("Electronics", "External Power Adapter", "24V 3A (72W) DC desktop supply", 1, 20.0, 6.0, part_code="P01"),
+            BOMItem("Electronics", "External Power Adapter", "24V 3A (72W) DC desktop supply, 5.5x2.1mm barrel plug", 1, 20.0, 6.0, part_code="P01"),
             BOMItem("Fluidics", "Booster Pump", "24V 24W DC diaphragm pump with 1/4-in ports", 1, 35.0, 12.0, part_code="P02"),
             BOMItem(
                 "Fluidics",
@@ -483,6 +483,109 @@ class TestPhysicsAndMaterials(unittest.TestCase):
         gap_ids = {g["id"] for g in audit["gaps"]}
         self.assertNotIn("wiring_unclassified_components", gap_ids)
         self.assertNotIn("cad_generic_fallback_rotary_mechanical", gap_ids)
+
+    def test_root_cause_gates_shaft_bore_power_plug_stackup_and_mcu_pins(self) -> None:
+        from phyre.generators import render_firmware_starter_cpp
+        from phyre.verification import verify_firmware_cpp, verify_generated_artifacts
+
+        # 1. Catch 14mm shaft vs 6202 (15mm bore), 6-pin Molex brick with no mate, and tight axial stackup
+        proj = make_synthetic_complete_project()
+        proj.category = "single-dose 64mm flat-burr rotary mill"
+        proj.enclosure = EnclosureDimensions(width_mm=120.0, depth_mm=240.0, height_mm=305.0, wall_mm=3.0)
+        proj.bom = [
+            BOMItem(
+                "Drivetrain",
+                "24V 200W Integrated Brushless Motor",
+                "86x86x168mm body, 14 mm shaft, 24V DC (200W)",
+                1,
+                125.0,
+                48.0,
+                part_code="P01",
+            ),
+            BOMItem(
+                "Mechanical",
+                "6202-2RS Deep-Groove Ball Bearings",
+                "6202-2RS sealed bearings (pair)",
+                2,
+                7.5,
+                2.5,
+                part_code="P02",
+            ),
+            BOMItem("Grind Chamber", "64mm Flat Steel Burrs", "64 mm burr pair", 1, 65.0, 18.0, part_code="P03"),
+            BOMItem(
+                "Electronics",
+                "24V 280W Desktop Power Brick",
+                "UL Class II 24V DC 280W desktop supply",
+                1,
+                89.0,
+                24.0,
+                part_number="SYN-280A24-C6P",
+                part_code="P04",
+            ),
+            BOMItem(
+                "Electronics",
+                "ESP32-S3 Microcontroller Board",
+                "ESP32-S3-N8R8 octal memory controller",
+                1,
+                15.0,
+                3.8,
+                part_code="P05",
+            ),
+            BOMItem(
+                "Sensors",
+                "Lid Safety Interlock Microswitch",
+                "Snap-action microswitch safety interlock",
+                1,
+                2.5,
+                0.6,
+                part_code="P06",
+            ),
+        ]
+
+        res = run_physical_sanity_checks(proj)
+        self.assertFalse(res["passed"])
+        checks = {i["check"] for i in res["issues"]}
+        self.assertIn("shaft_bearing_interface_match", checks)
+        self.assertIn("power_connector_interface_match", checks)
+        self.assertIn("axial_stackup_clearance", checks)
+
+        # 2. Verify ESP32-S3 firmware generator assigns ONLY safe non-PSRAM pins and passes pin-safety gate
+        fw = render_firmware_starter_cpp(proj)
+        verif = verify_generated_artifacts(proj)
+        self.assertTrue(verif["passed"], verif)
+        self.assertEqual(verif["firmware_cpp"]["mcu_family"], "esp32_s3")
+        self.assertNotIn("= 34;", fw)
+
+        # 3. Verify pin-safety gate actively blocks unsafe ESP32-S3 PSRAM pins & ESP32 pull-up-less pins
+        unsafe_s3 = verify_firmware_cpp(
+            "#include <Arduino.h>\nenum class SystemState { IDLE };\n"
+            "constexpr int PIN_SW = 34;\nvoid setup() { pinMode(PIN_SW, INPUT_PULLUP); }\nvoid loop() {}\n",
+            run_compiler=False,
+            mcu_family="esp32_s3",
+        )
+        self.assertFalse(unsafe_s3["passed"])
+        self.assertTrue(any("GPIO 34" in e for e in unsafe_s3["errors"]))
+
+        unsafe_esp32 = verify_firmware_cpp(
+            "#include <Arduino.h>\nenum class SystemState { IDLE };\n"
+            "constexpr int PIN_SW = 35;\nvoid setup() { pinMode(PIN_SW, INPUT_PULLUP); }\nvoid loop() {}\n",
+            run_compiler=False,
+            mcu_family="esp32",
+        )
+        self.assertFalse(unsafe_esp32["passed"])
+        self.assertTrue(any("pull-up" in e.lower() for e in unsafe_esp32["errors"]))
+
+        # 4. Adding coupling + 6-pin Molex receptacle + extending enclosure depth clears all mechanical/connector gates
+        proj.enclosure = EnclosureDimensions(width_mm=120.0, depth_mm=280.0, height_mm=305.0, wall_mm=3.0)
+        proj.bom.append(
+            BOMItem("Drivetrain", "14mm-to-15mm Zero-Backlash Shaft Coupling & Spindle Shaft", "Flexible jaw coupler + 15 mm spindle", 1, 22.0, 6.0, part_code="P07")
+        )
+        proj.bom.append(
+            BOMItem("Electronics", "Carrier Board with 6-Pin Molex Mini-Fit Receptacle", "Mates with C6P 6-pin Molex power brick + 5V buck", 1, 24.0, 5.0, part_code="C01", acquisition_type="custom_fabricated")
+        )
+        res_ok = run_physical_sanity_checks(proj)
+        self.assertTrue(res_ok["passed"], res_ok["issues"])
+        self.assertEqual(res_ok["warning_count"], 0, res_ok["issues"])
 
 
 if __name__ == "__main__":

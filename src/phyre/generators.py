@@ -581,12 +581,40 @@ def _has_word(text: str, *words: str) -> bool:
     return False
 
 
+def detect_mcu_profile(project: PhysicalProject) -> dict[str, object]:
+    """Select silicon-safe GPIO pin pools for the project's declared microcontroller family."""
+    blob = " ".join(f"{b.item} {b.specification} {b.part_number}" for b in project.bom).lower()
+    if "esp32-s3" in blob or "esp32s3" in blob:
+        # Avoids Flash/Octal-PSRAM (26-37), USB (19-20), and boot strapping pins (0, 3, 45, 46).
+        return {
+            "family": "esp32_s3",
+            "actuator_pins": [4, 5, 6, 7, 15, 16],
+            "sensor_pins": [1, 2, 10, 11, 12, 13],
+            "i2c_sda": 8,
+            "i2c_scl": 9,
+            "dial_btn": 14,
+            "ui_pin_label": "GPIO 8/9 (I2C) + GPIO 14/17/18",
+        }
+    # Classic ESP32 / generic 3.3V MCU: avoids SPI flash (6-11), boot strapping (12), and pull-up-less inputs (34-39).
+    return {
+        "family": "esp32" if "esp32" in blob else "generic",
+        "actuator_pins": [16, 17, 18, 19, 25, 26],
+        "sensor_pins": [27, 32, 33, 13, 14, 23],
+        "i2c_sda": 21,
+        "i2c_scl": 22,
+        "dial_btn": 4,
+        "ui_pin_label": "GPIO 21/22 (I2C) + GPIO 4/5/15",
+    }
+
+
 def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
     """Build deterministic pin-mapped bench-prototype wiring rows from BOM parts."""
     rows: list[dict[str, str]] = []
     learned_hints = load_learned_wiring_hints()
-    actuator_pins = [12, 13, 14, 15, 25, 26]
-    sensor_pins = [34, 35, 32, 33, 27, 16]
+    mcu = detect_mcu_profile(project)
+    actuator_pins: list[int] = list(mcu["actuator_pins"])  # type: ignore[arg-type]
+    sensor_pins: list[int] = list(mcu["sensor_pins"])  # type: ignore[arg-type]
+    ui_pin_label = str(mcu["ui_pin_label"])
     act_idx = 0
     sen_idx = 0
 
@@ -699,7 +727,7 @@ def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
             role = "actuator"
         elif _has_word(name_low, "oled", "display", "screen", "rotary", "encoder", "dial", "button"):
             rail = "3.3-Volt Logic Rail"
-            pin = "GPIO 21/22 (I2C) + GPIO 18/19/5"
+            pin = ui_pin_label
             sig = f"Display {pin} (Two-Wire Bus + Dial Push Switch)"
             role = "ui"
         else:
@@ -803,16 +831,23 @@ def render_firmware_starter_cpp(project: PhysicalProject) -> str:
             pin_lines.append(f"constexpr int {name} = {pin_match.group(1)};  // {r['component']}")
             sensor_consts.append((name, r["component"].lower()))
 
+    mcu = detect_mcu_profile(project)
+    default_act_pin = int(mcu["actuator_pins"][0])  # type: ignore[index]
+    default_sen_pin = int(mcu["sensor_pins"][0])  # type: ignore[index]
+    dial_btn_pin = int(mcu["dial_btn"])  # type: ignore[arg-type]
+    i2c_sda_pin = int(mcu["i2c_sda"])  # type: ignore[arg-type]
+    i2c_scl_pin = int(mcu["i2c_scl"])  # type: ignore[arg-type]
+
     if not actuator_consts:
-        pin_lines.append("constexpr int PIN_PRIMARY_ACTUATOR = 12;  // Main motor / actuator MOSFET gate")
+        pin_lines.append(f"constexpr int PIN_PRIMARY_ACTUATOR = {default_act_pin};  // Main motor / actuator MOSFET gate")
         actuator_consts.append(("PIN_PRIMARY_ACTUATOR", "actuator"))
     if not sensor_consts:
-        pin_lines.append("constexpr int PIN_SAFETY_SENSOR = 34;  // Safety / fault interlock input")
+        pin_lines.append(f"constexpr int PIN_SAFETY_SENSOR = {default_sen_pin};  // Safety / fault interlock input")
         sensor_consts.append(("PIN_SAFETY_SENSOR", "safety"))
 
-    pin_lines.append("constexpr int PIN_USER_DIAL_BTN = 5;   // Start / mode push button on rotary dial")
-    pin_lines.append("[[maybe_unused]] constexpr int PIN_I2C_SDA = 21;  // Display / sensor two-wire data")
-    pin_lines.append("[[maybe_unused]] constexpr int PIN_I2C_SCL = 22;  // Display / sensor two-wire clock")
+    pin_lines.append(f"constexpr int PIN_USER_DIAL_BTN = {dial_btn_pin};   // Start / mode push button on rotary dial")
+    pin_lines.append(f"[[maybe_unused]] constexpr int PIN_I2C_SDA = {i2c_sda_pin};  // Display / sensor two-wire data")
+    pin_lines.append(f"[[maybe_unused]] constexpr int PIN_I2C_SCL = {i2c_scl_pin};  // Display / sensor two-wire clock")
 
     state_comments = "\n".join(f" * {i + 1}. {desc}" for i, (_, desc) in enumerate(state_entries))
     enum_body = ",\n".join(f"  {ident}" for ident, _ in state_entries)

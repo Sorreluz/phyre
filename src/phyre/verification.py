@@ -159,11 +159,17 @@ def _check_balanced_delimiters(source: str) -> str | None:
     return None
 
 
+_ESP32_S3_RESERVED_PINS: frozenset[int] = frozenset(range(26, 38))
+_ESP32_FLASH_PINS: frozenset[int] = frozenset({6, 7, 8, 9, 10, 11})
+_ESP32_NO_PULLUP_PINS: frozenset[int] = frozenset({34, 35, 36, 39})
+
+
 def verify_firmware_cpp(
     firmware_source: str,
     run_compiler: bool = True,
+    mcu_family: str = "generic",
 ) -> dict[str, Any]:
-    """Verify generated microcontroller C++ code structurally and with a real C++ compiler when available."""
+    """Verify generated microcontroller C++ code structurally, against MCU pin rules, and with a C++ compiler."""
     errors: list[str] = []
     warnings: list[str] = []
     mode = "structural_check"
@@ -177,11 +183,39 @@ def verify_firmware_cpp(
         if required not in firmware_source:
             errors.append(f"Generated firmware is missing required symbol: {required}")
 
-    pin_names = re.findall(r"constexpr\s+int\s+(PIN_[A-Z0-9_]+)\s*=", firmware_source)
+    pin_defs = re.findall(r"constexpr\s+int\s+(PIN_[A-Z0-9_]+)\s*=\s*(\d+)\s*;", firmware_source)
+    pin_names = [name for name, _ in pin_defs]
     if len(pin_names) != len(set(pin_names)):
         seen: set[str] = set()
         dups = [p for p in pin_names if p in seen or seen.add(p)]  # type: ignore[func-returns-value]
         errors.append(f"Duplicate pin constant definitions: {', '.join(dups)}")
+
+    # Check for duplicate physical GPIO pin assignments and reserved silicon pins
+    by_gpio: dict[int, list[str]] = {}
+    pin_num_map: dict[str, int] = {}
+    for pname, num_str in pin_defs:
+        num = int(num_str)
+        pin_num_map[pname] = num
+        by_gpio.setdefault(num, []).append(pname)
+    for num, names in by_gpio.items():
+        if len(names) > 1:
+            errors.append(f"GPIO {num} is assigned to multiple signals: {', '.join(names)}")
+
+    pullup_names = set(re.findall(r"pinMode\s*\(\s*(PIN_[A-Z0-9_]+)\s*,\s*INPUT_PULLUP\s*\)", firmware_source))
+    if mcu_family == "esp32_s3":
+        for pname, num in pin_num_map.items():
+            if num in _ESP32_S3_RESERVED_PINS:
+                errors.append(
+                    f"Unsafe ESP32-S3 pin assignment: {pname} uses GPIO {num}, which is reserved for internal Flash/Octal-PSRAM (GPIO 26-37)."
+                )
+    elif mcu_family == "esp32":
+        for pname, num in pin_num_map.items():
+            if num in _ESP32_FLASH_PINS:
+                errors.append(f"Unsafe ESP32 pin assignment: {pname} uses SPI flash GPIO {num}.")
+            if pname in pullup_names and num in _ESP32_NO_PULLUP_PINS:
+                errors.append(
+                    f"Unsafe ESP32 pull-up assignment: {pname} uses INPUT_PULLUP on GPIO {num}, which lacks internal pull-up resistors."
+                )
 
     if not errors and run_compiler:
         compiler = shutil.which("clang++") or shutil.which("g++")
@@ -231,8 +265,13 @@ def verify_generated_artifacts(
     run_external_compilers: bool = True,
 ) -> dict[str, Any]:
     """Compile-verify both the generated parametric enclosure script and microcontroller C++ firmware."""
-    from .generators import render_cad_starter_script, render_firmware_starter_cpp
+    from .generators import (
+        detect_mcu_profile,
+        render_cad_starter_script,
+        render_firmware_starter_cpp,
+    )
 
+    mcu_family = str(detect_mcu_profile(project)["family"])
     cad_res = verify_cad_script(
         render_cad_starter_script(project),
         run_cadquery=run_external_compilers,
@@ -240,7 +279,9 @@ def verify_generated_artifacts(
     fw_res = verify_firmware_cpp(
         render_firmware_starter_cpp(project),
         run_compiler=run_external_compilers,
+        mcu_family=mcu_family,
     )
+    fw_res["mcu_family"] = mcu_family
     return {
         "passed": bool(cad_res["passed"] and fw_res["passed"]),
         "cad_script": cad_res,

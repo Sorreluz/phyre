@@ -35,6 +35,15 @@ _FASTENER_CALLOUT_RE = re.compile(
     r"\b(M[2-8]\s*(?:screw|bolt|nut|standoff|bolt|hex|socket|machine)?|screws?|bolts?|standoffs?|grommets?|zip\s*ties?|cable\s*ties?)\b",
     re.IGNORECASE,
 )
+_SHAFT_DIA_RE = re.compile(
+    r"(?:\b(\d{1,2}(?:\.\d+)?)\s*mm\s*(?:dia(?:meter)?\s*)?(?:d-?)?shaft\b|\bshaft\s*(?:dia(?:meter)?[:\s]*)?(\d{1,2}(?:\.\d+)?)\s*mm\b)",
+    re.IGNORECASE,
+)
+_BORE_DIA_RE = re.compile(
+    r"(?:\b(\d{1,2}(?:\.\d+)?)\s*mm\s*(?:inner\s*)?(?:bore|id)\b|\b(?:bore|id)\s*[:\s]*(\d{1,2}(?:\.\d+)?)\s*mm\b)",
+    re.IGNORECASE,
+)
+_ISO_BEARING_RE = re.compile(r"\b(6[02389])(\d{2})\b|\b(60[6789]|62[56789])\b")
 
 
 def is_direct_product_url(url: str) -> bool:
@@ -81,6 +90,24 @@ def check_geometry_fit(project: PhysicalProject) -> list[dict[str, Any]]:
                         ),
                     }
                 )
+            elif "motor" in text.lower() and any(
+                k in " ".join(f"{b.subsystem} {b.item}" for b in project.bom).lower()
+                for k in ("burr", "grind chamber", "spindle", "carrier")
+            ):
+                horiz_span = max(inner_w, inner_d)
+                if dims[2] > horiz_span * 0.65:
+                    issues.append(
+                        {
+                            "check": "axial_stackup_clearance",
+                            "severity": "WARNING",
+                            "component": item.item,
+                            "message": (
+                                f"Motor body length ({dims[2]:.0f} mm) occupies {dims[2] / horiz_span * 100:.0f}% of "
+                                f"internal horizontal depth ({horiz_span:.1f} mm); verify total coaxial stackup "
+                                "(motor body + shaft/coupling + bearings + burr chamber) fits without extending the frame."
+                            ),
+                        }
+                    )
             elif item.proto_qty >= 2 and any(k in text.lower() for k in ("panel", "filter")):
                 # Dual opposing side panels require the panel's width (middle dimension) to fit the side depth
                 side_span = min(inner_w, inner_d)
@@ -336,6 +363,59 @@ def _extract_voltages(text: str) -> tuple[list[float], list[tuple[float, float]]
     return points, ranges, is_ac
 
 
+def _extract_shaft_diameters_mm(text: str) -> set[float]:
+    """Extract declared motor/spindle shaft diameters in mm."""
+    out: set[float] = set()
+    for m in _SHAFT_DIA_RE.finditer(text):
+        val = float(m.group(1) or m.group(2))
+        if 2.0 <= val <= 60.0:
+            out.add(round(val, 2))
+    return out
+
+
+def _extract_bearing_bores_mm(text: str) -> set[float]:
+    """Extract bearing inner bore diameters in mm from explicit text or ISO 6xxx bearing numbers."""
+    out: set[float] = set()
+    for m in _BORE_DIA_RE.finditer(text):
+        val = float(m.group(1) or m.group(2))
+        if 2.0 <= val <= 80.0:
+            out.add(round(val, 2))
+    for m in _ISO_BEARING_RE.finditer(text):
+        if m.group(3):
+            out.add(float(m.group(3)[-1]))
+        elif m.group(2):
+            code = int(m.group(2))
+            if code == 0:
+                out.add(10.0)
+            elif code == 1:
+                out.add(12.0)
+            elif code == 2:
+                out.add(15.0)
+            elif code == 3:
+                out.add(17.0)
+            elif 4 <= code <= 20:
+                out.add(float(code * 5))
+    return out
+
+
+def _detect_psu_connector(text: str) -> str | None:
+    """Identify output power connector family from part number and datasheet specification."""
+    low = text.lower()
+    if any(k in low for k in ("-c6p", "molex", "mini-fit", "minifit", "6-pin")):
+        return "6-pin rectangular Molex Mini-Fit"
+    if any(k in low for k in ("-r7b", "4-pin din", "power din", "kycon")):
+        return "4-pin Power DIN"
+    if any(k in low for k in ("xt60", "xt-60")):
+        return "XT60"
+    if any(k in low for k in ("-p1j", "-p1m", "2.1x5.5", "5.5x2.1", "5.5x2.5", "barrel")):
+        return "DC barrel plug"
+    if any(k in low for k in ("screw terminal", "terminal block", "open frame")):
+        return "screw terminal"
+    if any(k in low for k in ("usb-c", "usb type-c", "pd ")):
+        return "USB-C"
+    return None
+
+
 def _extract_fluid_ports(text: str) -> set[str]:
     """Extract normalized fluid tubing/port diameter tokens (e.g. '1/4-in', '3/8-in', '8mm')."""
     ports: set[str] = set()
@@ -474,7 +554,124 @@ def check_interface_mating(project: PhysicalProject) -> list[dict[str, Any]]:
                 }
             )
 
-    # 3. Assembly module part-code cross-reference & completeness
+    # 3. Mechanical shaft-to-bearing bore mating & datasheet completeness
+    motor_items: list[tuple[str, set[float], str]] = []
+    bearing_items: list[tuple[str, set[float]]] = []
+    has_shaft_adapter = any(
+        any(
+            k in f"{b.item} {b.specification}".lower()
+            for k in (
+                "coupling",
+                "coupler",
+                "spindle shaft",
+                "shaft extension",
+                "shaft sleeve",
+                "adapter sleeve",
+                "bushing",
+                "pulley",
+                "timing belt",
+                "gearbox",
+            )
+        )
+        for b in project.bom
+    )
+    for item in project.bom:
+        text = f"{item.item} {item.specification} {item.part_number}"
+        low = text.lower()
+        if "bearing" in low:
+            bores = _extract_bearing_bores_mm(text)
+            if bores:
+                bearing_items.append((item.item, bores))
+        elif "motor" in low and "fan" not in low and "pump" not in low:
+            shafts = _extract_shaft_diameters_mm(text)
+            motor_items.append((item.item, shafts, text))
+
+    if bearing_items and motor_items:
+        all_bores = {b for _, bs in bearing_items for b in bs}
+        all_shafts = {s for _, ss, _ in motor_items for s in ss}
+        if all_shafts and not has_shaft_adapter:
+            if not any(abs(s - b) <= 0.2 for s in all_shafts for b in all_bores):
+                issues.append(
+                    {
+                        "check": "shaft_bearing_interface_match",
+                        "severity": "ERROR",
+                        "component": "Drivetrain Shaft & Bearings",
+                        "message": (
+                            f"Motor shaft diameter ({', '.join(f'{s:g} mm' for s in sorted(all_shafts))}) "
+                            f"does not match bearing inner bore ({', '.join(f'{b:g} mm' for b in sorted(all_bores))}) "
+                            "with no shaft coupling, spindle shaft, or sleeve in the parts list."
+                        ),
+                    }
+                )
+        elif not all_shafts and not has_shaft_adapter:
+            issues.append(
+                {
+                    "check": "datasheet_interface_completeness",
+                    "severity": "WARNING",
+                    "component": motor_items[0][0],
+                    "message": (
+                        f"Motor specification omits datasheet shaft diameter/length while bearings "
+                        f"({', '.join(f'{b:g} mm' for b in sorted(all_bores))} bore) are in the parts list. "
+                        "Verify exact shaft dimensions from the manufacturer datasheet and confirm direct fit or coupling."
+                    ),
+                }
+            )
+
+    # 4. External power supply connector mating check (catches e.g. 6-pin Molex brick with no mating receptacle)
+    def _is_psu_item(b_item: str) -> bool:
+        bl = b_item.lower()
+        return any(k in bl for k in ("power supply", "adapter", "psu", "power brick", "desktop supply"))
+
+    non_psu_blob = " ".join(
+        f"{b.item} {b.specification} {b.part_number}"
+        for b in project.bom
+        if not _is_psu_item(b.item)
+    ).lower()
+    module_steps_blob = " ".join(
+        f"{st.title} {st.action} {st.zoom_detail}"
+        for mod in project.assembly_modules
+        for st in mod.steps
+    ).lower()
+    for item in project.bom:
+        if not _is_psu_item(item.item):
+            continue
+        text = f"{item.item} {item.specification} {item.part_number}"
+        conn = _detect_psu_connector(text)
+        if conn is None:
+            issues.append(
+                {
+                    "check": "datasheet_interface_completeness",
+                    "severity": "WARNING",
+                    "component": item.item,
+                    "message": (
+                        "Power supply specification omits output connector type (e.g., 5.5x2.1mm barrel, "
+                        "6-pin Molex Mini-Fit, 4-pin DIN, or screw terminal); record the exact plug from the datasheet."
+                    ),
+                }
+            )
+        elif conn in ("6-pin rectangular Molex Mini-Fit", "4-pin Power DIN", "XT60"):
+            match_keys = {
+                "6-pin rectangular Molex Mini-Fit": ("molex", "mini-fit", "minifit", "6-pin", "c6p"),
+                "4-pin Power DIN": ("4-pin din", "power din", "kycon", "r7b"),
+                "XT60": ("xt60", "xt-60"),
+            }[conn]
+            has_mate = any(k in non_psu_blob for k in match_keys)
+            wrong_barrel = "barrel" in module_steps_blob or "dc jack" in module_steps_blob
+            if not has_mate:
+                extra = " Assembly steps also refer to a generic barrel/DC jack." if wrong_barrel else ""
+                issues.append(
+                    {
+                        "check": "power_connector_interface_match",
+                        "severity": "ERROR",
+                        "component": item.item,
+                        "message": (
+                            f"Power supply uses a {conn} output plug, but no matching mating receptacle "
+                            f"is specified on the carrier board or parts list.{extra}"
+                        ),
+                    }
+                )
+
+    # 5. Assembly module part-code cross-reference & completeness
     if project.assembly_modules:
         known_codes: set[str] = set()
         ots_idx = 0

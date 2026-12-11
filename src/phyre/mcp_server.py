@@ -301,7 +301,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "phyre_record_bom_item",
-        "description": "Add or update a Stage 6 BOM component with prototype, 1k, and 10k unit costs.",
+        "description": "Add or update a Stage 6 BOM component with prototype, 1k, and 10k unit costs. Always include datasheet-verified mating interfaces in specification: voltage (DC vs AC), wattage, exact power output connector (e.g. 5.5x2.1mm barrel or 6-pin Molex Mini-Fit), motor shaft diameter/length, bearing bore, or fluid port size.",
         "inputSchema": {
             "type": "object",
             "properties": {
