@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import html
 import json
+import platform
+import shutil
+import subprocess
+import sys
 import threading
+import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,6 +18,162 @@ from typing import Any
 from .analysis import run_full_analysis
 from .models import PhysicalProject
 from .pipeline import PROJECT_FILENAME, evaluate_stage_gates, load_project
+
+
+def build_supplier_url(item: str, specification: str, sourcing_channel: str) -> str:
+    """Construct a direct supplier search or ordering URL for an off-the-shelf prototype part."""
+    chan = (sourcing_channel or "").lower()
+    query_text = f"{item} {specification.split(',')[0]}".strip()
+    q = urllib.parse.quote_plus(query_text)
+
+    if "digikey" in chan:
+        return f"https://www.digikey.com/en/products/result?keywords={q}"
+    if "mouser" in chan:
+        return f"https://www.mouser.com/c/?q={q}"
+    if "mcmaster" in chan:
+        return f"https://www.mcmaster.com/products/{urllib.parse.quote(item.lower())}"
+    if "lcsc" in chan:
+        return f"https://www.lcsc.com/search?q={q}"
+    if "jlcpcb" in chan:
+        return "https://jlcpcb.com/"
+    if "sendcutsend" in chan:
+        return "https://sendcutsend.com/"
+    if "amazon" in chan:
+        return f"https://www.amazon.com/s?k={q}"
+    return f"https://www.google.com/search?tbm=shop&q={q}"
+
+
+def execute_local_action(project_file: Path, action: str) -> dict[str, Any]:
+    """Execute a safe allowlisted local prototype action inside the project workspace."""
+    workspace = project_file.parent.resolve()
+    project = load_project(project_file)
+
+    if action == "compile":
+        from .generators import compile_project_artifacts
+
+        files = compile_project_artifacts(project, workspace)
+        return {
+            "ok": True,
+            "action": action,
+            "message": f"Updated {len(files)} prototype files in {workspace}",
+            "files": files,
+        }
+
+    if action == "export_3d":
+        from .generators import render_cad_starter_script
+
+        cad_script = workspace / "cad_starter.py"
+        cad_script.write_text(render_cad_starter_script(project), encoding="utf-8")
+        try:
+            __import__("cadquery")
+        except ImportError:
+            return {
+                "ok": False,
+                "action": action,
+                "message": (
+                    f"Saved 3D script to {cad_script}. To export the 3D file locally, install the "
+                    "3D engine once (`pip install cadquery`) and click Build 3D Model again."
+                ),
+            }
+        proc = subprocess.run(
+            [sys.executable, str(cad_script)],
+            cwd=str(workspace),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return {
+                "ok": True,
+                "action": action,
+                "message": (proc.stdout.strip() or f"Exported 3D file inside {workspace}"),
+            }
+        return {
+            "ok": False,
+            "action": action,
+            "message": f"3D export failed: {(proc.stderr or proc.stdout).strip()[:240]}",
+        }
+
+    if action == "flash_board":
+        from .generators import render_firmware_starter_cpp
+
+        sketch_dir = workspace / "controller_sketch"
+        sketch_dir.mkdir(parents=True, exist_ok=True)
+        ino_path = sketch_dir / "controller_sketch.ino"
+        ino_path.write_text(render_firmware_starter_cpp(project), encoding="utf-8")
+
+        arduino_cli = shutil.which("arduino-cli")
+        if not arduino_cli:
+            return {
+                "ok": False,
+                "action": action,
+                "message": (
+                    f"Saved ready-to-upload controller sketch at {ino_path}. "
+                    "Install the free uploader once (`brew install arduino-cli`), connect your board, and click Upload again."
+                ),
+            }
+
+        probe = subprocess.run(
+            [arduino_cli, "board", "list", "--format", "json"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        detected_ports = []
+        try:
+            parsed = json.loads(probe.stdout or "{}")
+            for entry in parsed.get("detected_ports") or []:
+                if entry.get("matching_boards"):
+                    detected_ports.append(entry)
+        except json.JSONDecodeError:
+            pass
+
+        if not detected_ports:
+            return {
+                "ok": False,
+                "action": action,
+                "message": (
+                    f"Controller uploader is ready and sketch is saved at {ino_path}. "
+                    "No microcontroller board detected—plug in your board via cable and click Upload again."
+                ),
+            }
+
+        first = detected_ports[0]
+        port_addr = first["port"]["address"]
+        fqbn = first["matching_boards"][0]["fqbn"]
+        upload = subprocess.run(
+            [arduino_cli, "compile", "--upload", "-p", port_addr, "--fqbn", fqbn, str(sketch_dir)],
+            capture_output=True,
+            text=True,
+            timeout=90,
+            check=False,
+        )
+        if upload.returncode == 0:
+            return {
+                "ok": True,
+                "action": action,
+                "message": f"Uploaded controller program to {fqbn} on {port_addr}.",
+            }
+        return {
+            "ok": False,
+            "action": action,
+            "message": f"Board upload failed on {port_addr}: {(upload.stderr or upload.stdout).strip()[:240]}",
+        }
+
+    if action == "open_folder":
+        system = platform.system()
+        cmd = ["open", str(workspace)] if system == "Darwin" else (
+            ["explorer", str(workspace)] if system == "Windows" else ["xdg-open", str(workspace)]
+        )
+        try:
+            subprocess.Popen(cmd)  # noqa: S603
+            return {"ok": True, "action": action, "message": f"Opened folder: {workspace}"}
+        except OSError as exc:
+            return {"ok": False, "action": action, "message": f"Could not open folder: {exc}"}
+
+    return {"ok": False, "action": action, "message": f"Unsupported action: {action}"}
 
 
 def render_dashboard_html(project: PhysicalProject) -> str:
@@ -30,6 +191,10 @@ def render_dashboard_html(project: PhysicalProject) -> str:
         "project": project.to_dict(),
         "gates": gates,
         "analysis": analysis,
+        "buy_links": {
+            b.item: build_supplier_url(b.item, b.specification, b.sourcing_channel)
+            for b in project.bom
+        },
         "build_files": {
             "wiring_rows": build_wiring_rows(project),
             "firmware_cpp": render_firmware_starter_cpp(project),
@@ -513,6 +678,28 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       color: var(--ink-2);
     }}
     .checklist-box li {{ margin-bottom: 4px; }}
+    .buy-link {{
+      color: var(--ink);
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      white-space: nowrap;
+    }}
+    .buy-link:hover {{ opacity: 0.7; }}
+    .action-status {{
+      display: none;
+      margin-bottom: 18px;
+      padding: 12px 15px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+    }}
+    .action-status.show {{ display: block; }}
+    .action-status.ok {{ border-color: #bbf7d0; background: var(--green-bg); color: var(--green); }}
+    .action-status.warn {{ border-color: #fde68a; background: var(--amber-bg); color: var(--amber); }}
     .unknown-list {{
       margin: 0;
       padding-left: 18px;
@@ -644,14 +831,10 @@ def render_dashboard_html(project: PhysicalProject) -> str:
 
     <section id="build-guide">
       <h2>Step-by-Step Prototype Build Guide</h2>
-      <p class="section-desc">Visual assembly directions, interactive 3D frame, wiring diagram, and one-click prototype files.</p>
+      <p class="section-desc">Visual assembly directions, interactive 3D frame, wiring diagram, direct part links, and one-click local build actions.</p>
 
-      <div class="action-bar">
-        <button class="btn-primary" type="button" id="dl-all-btn">Download Full Prototype Pack</button>
-        <button class="btn-secondary" type="button" id="dl-firmware-btn">Download Controller Program</button>
-        <button class="btn-secondary" type="button" id="dl-cad-btn">Download 3D Frame Script</button>
-        <button class="btn-secondary" type="button" id="dl-bom-btn">Download Shopping List</button>
-      </div>
+      <div class="action-bar" id="action-bar"></div>
+      <div class="action-status" id="action-status"></div>
 
       <div class="ikea-step">
         <div class="ikea-step-head">
@@ -930,12 +1113,13 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       ${{sanityIssues ? `<ul class="unknown-list">${{sanityIssues}}</ul>` : `<p class="item-body">Declared components fit inside the ${{P.enclosure.width_mm}} x ${{P.enclosure.depth_mm}} x ${{P.enclosure.height_mm}} mm enclosure and pass loaded airflow and power checks.</p>`}}
     `;
 
+    const BUY = DATA.buy_links || {{}};
     document.getElementById("bom-count").textContent = `${{(P.bom || []).length}} items`;
     const renderBom = (q = "") => {{
       const term = q.trim().toLowerCase();
       const rows = (P.bom || []).filter((b) => !term || `${{b.subsystem}} ${{b.item}} ${{b.specification}} ${{b.sourcing_channel}}`.toLowerCase().includes(term));
       document.getElementById("bom-table").innerHTML = `
-        <thead><tr><th>Component</th><th>Subsystem</th><th class="num">Prototype</th><th class="num">1,000-unit Cost</th><th>Supplier</th></tr></thead>
+        <thead><tr><th>Component</th><th>Subsystem</th><th class="num">Prototype</th><th class="num">1,000-unit Cost</th><th>Order</th></tr></thead>
         <tbody>
           ${{rows.map((b) => `
             <tr>
@@ -943,7 +1127,10 @@ def render_dashboard_html(project: PhysicalProject) -> str:
               <td>${{esc(b.subsystem)}}</td>
               <td class="num">${{usd2(b.proto_qty * b.proto_unit_usd)}}</td>
               <td class="num">${{usd2(b.mass_prod_1k_usd)}}</td>
-              <td style="color:var(--ink-2);">${{esc(b.sourcing_channel)}}</td>
+              <td>
+                <a class="buy-link" href="${{esc(BUY[b.item] || "#")}}" target="_blank" rel="noopener noreferrer">Find / Buy ↗</a>
+                <div style="font-size:0.74rem;color:var(--muted);">${{esc(b.sourcing_channel)}}</div>
+              </td>
             </tr>
           `).join("")}}
         </tbody>
@@ -953,8 +1140,14 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     document.getElementById("bom-search").addEventListener("input", (e) => renderBom(e.target.value));
 
     const BF = DATA.build_files || {{ wiring_rows: [], firmware_cpp: "", cad_python: "" }};
+    const isLocalServer = window.location.protocol === "http:" || window.location.protocol === "https:";
+    const statusBox = document.getElementById("action-status");
+    const showStatus = (msg, ok = true) => {{
+      statusBox.textContent = msg;
+      statusBox.className = "action-status show " + (ok ? "ok" : "warn");
+    }};
 
-    // One-click file download helpers
+    // Direct local automation when running via `phyre ui`; static file export fallback offline
     const triggerDownload = (filename, content, mime = "text/plain;charset=utf-8") => {{
       const blob = new Blob([content], {{ type: mime }});
       const url = URL.createObjectURL(blob);
@@ -976,24 +1169,58 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       return [header, ...rows].join("\\n") + "\\n";
     }};
     const slug = (P.project_name || "prototype").replace(/[^a-z0-9_-]/gi, "_");
-    document.getElementById("dl-firmware-btn").addEventListener("click", () =>
-      triggerDownload(`${{slug}}_controller.ino`, BF.firmware_cpp || "")
-    );
-    document.getElementById("dl-cad-btn").addEventListener("click", () =>
-      triggerDownload(`${{slug}}_enclosure_3d.py`, BF.cad_python || "")
-    );
-    document.getElementById("dl-bom-btn").addEventListener("click", () =>
-      triggerDownload(`${{slug}}_shopping_list.csv`, buildShoppingCsv(), "text/csv;charset=utf-8")
-    );
-    document.getElementById("dl-all-btn").addEventListener("click", () => {{
-      triggerDownload(`${{slug}}_shopping_list.csv`, buildShoppingCsv(), "text/csv;charset=utf-8");
-      setTimeout(() => triggerDownload(`${{slug}}_controller.ino`, BF.firmware_cpp || ""), 200);
-      setTimeout(() => triggerDownload(`${{slug}}_enclosure_3d.py`, BF.cad_python || ""), 400);
-    }});
 
-    // Step 1: Grouped IKEA parts layout
+    const runLocalAction = async (action, btn) => {{
+      const orig = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "Working…";
+      try {{
+        const resp = await fetch("/api/action", {{
+          method: "POST",
+          headers: {{ "Content-Type": "application/json" }},
+          body: JSON.stringify({{ action, project: P.project_name }}),
+        }});
+        const data = await resp.json();
+        showStatus(data.message || "Completed.", Boolean(data.ok));
+      }} catch (err) {{
+        showStatus("Local server unreachable. Re-run `phyre ui` to trigger local actions.", false);
+      }} finally {{
+        btn.disabled = false;
+        btn.textContent = orig;
+      }}
+    }};
+
+    const actionBar = document.getElementById("action-bar");
+    if (isLocalServer) {{
+      actionBar.innerHTML = `
+        <button class="btn-primary" type="button" data-action="compile">Generate Build Files Locally</button>
+        <button class="btn-secondary" type="button" data-action="export_3d">Build 3D Model File</button>
+        <button class="btn-secondary" type="button" data-action="flash_board">Upload to Controller Board</button>
+        <button class="btn-secondary" type="button" data-action="open_folder">Open Project Folder</button>
+      `;
+      actionBar.querySelectorAll("button").forEach((btn) =>
+        btn.addEventListener("click", () => runLocalAction(btn.dataset.action, btn))
+      );
+    }} else {{
+      actionBar.innerHTML = `
+        <button class="btn-primary" type="button" id="dl-all-btn">Export Prototype Pack</button>
+        <button class="btn-secondary" type="button" id="dl-firmware-btn">Export Controller Program</button>
+        <button class="btn-secondary" type="button" id="dl-cad-btn">Export 3D Frame Script</button>
+        <button class="btn-secondary" type="button" id="dl-bom-btn">Export Shopping List</button>
+      `;
+      document.getElementById("dl-firmware-btn").addEventListener("click", () => triggerDownload(`${{slug}}_controller.ino`, BF.firmware_cpp || ""));
+      document.getElementById("dl-cad-btn").addEventListener("click", () => triggerDownload(`${{slug}}_enclosure_3d.py`, BF.cad_python || ""));
+      document.getElementById("dl-bom-btn").addEventListener("click", () => triggerDownload(`${{slug}}_shopping_list.csv`, buildShoppingCsv(), "text/csv;charset=utf-8"));
+      document.getElementById("dl-all-btn").addEventListener("click", () => {{
+        triggerDownload(`${{slug}}_shopping_list.csv`, buildShoppingCsv(), "text/csv;charset=utf-8");
+        setTimeout(() => triggerDownload(`${{slug}}_controller.ino`, BF.firmware_cpp || ""), 200);
+        setTimeout(() => triggerDownload(`${{slug}}_enclosure_3d.py`, BF.cad_python || ""), 400);
+      }});
+    }}
+
+    // Step 1: Grouped IKEA parts layout with direct Buy links
     document.getElementById("step1-sub").textContent =
-      `${{(P.bom || []).length}} components · Estimated single-prototype shopping total: ${{usd(bom.prototype_1_unit_usd)}}.`;
+      `${{(P.bom || []).length}} components · Estimated single-prototype total: ${{usd(bom.prototype_1_unit_usd)}} · Click any item link to order.`;
     const grouped = {{}};
     (P.bom || []).forEach((b) => {{
       (grouped[b.subsystem] = grouped[b.subsystem] || []).push(b);
@@ -1001,7 +1228,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     document.getElementById("parts-checklist").innerHTML = Object.entries(grouped).map(([sub, items]) => `
       <div class="checklist-box">
         <div class="col-label">${{esc(sub)}}</div>
-        <ul>${{items.map((it) => `<li><strong>${{it.proto_qty}}×</strong> ${{esc(it.item)}}</li>`).join("")}}</ul>
+        <ul>${{items.map((it) => `<li><strong>${{it.proto_qty}}×</strong> ${{esc(it.item)}} <a class="buy-link" href="${{esc(BUY[it.item] || "#")}}" target="_blank" rel="noopener noreferrer">Buy ↗</a></li>`).join("")}}</ul>
       </div>
     `).join("");
 
@@ -1361,6 +1588,29 @@ def serve_dashboard(
 
             self.send_response(404)
             self.end_headers()
+
+        def do_POST(self) -> None:  # noqa: N802
+            if self.path != "/api/action":
+                self.send_response(404)
+                self.end_headers()
+                return
+            length = int(self.headers.get("Content-Length", "0"))
+            raw = self.rfile.read(min(length, 65536)).decode("utf-8", errors="replace")
+            try:
+                body_json = json.loads(raw or "{}")
+            except json.JSONDecodeError:
+                self._send(400, "application/json; charset=utf-8", b'{"ok":false,"message":"Invalid JSON"}')
+                return
+
+            projects = discover_projects(target)
+            by_name = {load_project(pf).project_name: pf for pf in projects}
+            pf = by_name.get(body_json.get("project", "")) or (projects[0] if projects else None)
+            if not pf:
+                self._send(404, "application/json; charset=utf-8", b'{"ok":false,"message":"Project not found"}')
+                return
+
+            result = execute_local_action(pf, str(body_json.get("action", "")))
+            self._send(200, "application/json; charset=utf-8", json.dumps(result).encode("utf-8"))
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return

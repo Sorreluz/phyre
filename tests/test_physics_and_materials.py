@@ -14,6 +14,7 @@ from phyre.mcp_server import dispatch_tool
 from phyre.models import BOMItem, EnclosureDimensions, ValidationTest
 from phyre.physics import run_physical_sanity_checks
 from phyre.pipeline import init_workspace, save_project
+from phyre.web_ui import build_supplier_url, execute_local_action
 
 
 class TestPhysicsAndMaterials(unittest.TestCase):
@@ -112,11 +113,25 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             self.assertIn("enum class SystemState", Path(artifacts["firmware_starter_cpp"]).read_text(encoding="utf-8"))
             dash_html = Path(artifacts["dashboard_html"]).read_text(encoding="utf-8")
             self.assertIn("Step-by-Step Prototype Build Guide", dash_html)
-            self.assertIn("Download Full Prototype Pack", dash_html)
+            self.assertIn("Generate Build Files Locally", dash_html)
             self.assertIn('id="viewer-3d"', dash_html)
             self.assertIn('id="wiring-svg-container"', dash_html)
             self.assertIn("firmware_starter.cpp", dash_html)
             self.assertIn("cad_starter.py", dash_html)
+
+            # Verify direct supplier URLs and safe local actions
+            self.assertIn("digikey.com", build_supplier_url("Sensor", "3.3V", "DigiKey"))
+            self.assertIn("mcmaster.com", build_supplier_url("Gasket", "EPDM", "McMaster-Carr"))
+            self.assertIn("sendcutsend.com", build_supplier_url("Frame", "1mm", "SendCutSend"))
+
+            pf = save_project(proj, tmp)
+            res_compile = execute_local_action(pf, "compile")
+            self.assertTrue(res_compile["ok"])
+            res_flash = execute_local_action(pf, "flash_board")
+            self.assertTrue((Path(tmp) / "controller_sketch" / "controller_sketch.ino").is_file())
+            self.assertIn("action", res_flash)
+            res_bad = execute_local_action(pf, "rm_rf_invalid")
+            self.assertFalse(res_bad["ok"])
 
 
 if __name__ == "__main__":
