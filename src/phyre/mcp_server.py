@@ -16,8 +16,10 @@ from .analysis import (
 )
 from .compliance import run_compliance_check
 from .generators import compile_project_artifacts
+from .materials import lookup_material
 from .models import (
     BOMItem,
+    EnclosureDimensions,
     EvidenceClaim,
     FailureMode,
     FirstPrinciplesProposal,
@@ -30,6 +32,7 @@ from .models import (
     ValidationTest,
 )
 from .osint import build_osint_plan, lookup_fcc_id, lookup_patents_live
+from .physics import run_physical_sanity_checks
 from .pipeline import evaluate_stage_gates, init_workspace, load_project, save_project
 from .prompts import STAGE_PROMPTS, get_prompt_text
 
@@ -324,7 +327,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "phyre_check_compliance",
-        "description": "Run clean-room compliance check (forbidden binaries/PDFs, VERIFIED source citations, FTO and Red-Team gates).",
+        "description": "Run clean-room compliance check (forbidden binaries/PDFs, VERIFIED source citations, FTO, Red-Team, and physical geometry sanity gates).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -332,6 +335,59 @@ TOOLS: list[dict[str, Any]] = [
                 "strict": {"type": "boolean", "default": False},
             },
             "required": ["target"],
+        },
+    },
+    {
+        "name": "phyre_lookup_materials",
+        "description": "Query built-in commodity raw-material reference costs (USD/kg) for polymers, metals, glass, filtration media, electronics, and battery cells.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "default": "", "description": "Material name, category, or empty for full catalog"},
+            },
+        },
+    },
+    {
+        "name": "phyre_set_materials_and_physics",
+        "description": "Persist Stage 3 raw material cost floor, consumable raw cost, and governing physics limits directly into project.json.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "raw_materials": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "material": {"type": "string"},
+                            "mass_kg": {"type": "number"},
+                            "unit_cost_usd_per_kg": {"type": "number"},
+                            "notes": {"type": "string"},
+                        },
+                        "required": ["material", "mass_kg", "unit_cost_usd_per_kg"],
+                    },
+                },
+                "consumable_raw_cost_usd": {"type": "number"},
+                "physics_limits": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["project_path"],
+        },
+    },
+    {
+        "name": "phyre_set_enclosure_and_firmware",
+        "description": "Persist Stage 5-6 enclosure dimensions and control state sequence into project.json, then run automated physical geometry and airflow sanity checks.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "width_mm": {"type": "number"},
+                "depth_mm": {"type": "number"},
+                "height_mm": {"type": "number"},
+                "wall_mm": {"type": "number", "default": 3.2},
+                "notes": {"type": "string"},
+                "firmware_state_machine": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["project_path"],
         },
     },
 ]
@@ -553,6 +609,46 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
     if name == "phyre_check_compliance":
         return run_compliance_check(args["target"], strict=bool(args.get("strict", False)))
+
+    if name == "phyre_lookup_materials":
+        return {"materials": lookup_material(args.get("query", ""))}
+
+    if name == "phyre_set_materials_and_physics":
+        project = load_project(args["project_path"])
+        if "raw_materials" in args:
+            project.raw_materials = [RawMaterialItem(**m) for m in args["raw_materials"]]
+        if "consumable_raw_cost_usd" in args:
+            project.consumable_raw_cost_usd = float(args["consumable_raw_cost_usd"])
+        if "physics_limits" in args:
+            project.physics_limits = list(args["physics_limits"])
+        save_project(project, args["project_path"])
+        return {
+            "raw_materials_count": len(project.raw_materials),
+            "physics_limits_count": len(project.physics_limits),
+            "consumable_raw_cost_usd": project.consumable_raw_cost_usd,
+        }
+
+    if name == "phyre_set_enclosure_and_firmware":
+        project = load_project(args["project_path"])
+        if all(k in args for k in ("width_mm", "depth_mm", "height_mm")):
+            project.enclosure = EnclosureDimensions(
+                width_mm=float(args["width_mm"]),
+                depth_mm=float(args["depth_mm"]),
+                height_mm=float(args["height_mm"]),
+                wall_mm=float(args.get("wall_mm", project.enclosure.wall_mm)),
+                notes=args.get("notes", project.enclosure.notes),
+            )
+        if "firmware_state_machine" in args:
+            project.firmware_state_machine = list(args["firmware_state_machine"])
+        save_project(project, args["project_path"])
+        return {
+            "enclosure": {
+                "width_mm": project.enclosure.width_mm,
+                "depth_mm": project.enclosure.depth_mm,
+                "height_mm": project.enclosure.height_mm,
+            },
+            "physical_sanity": run_physical_sanity_checks(project),
+        }
 
     raise KeyError(f"Unknown tool: {name}")
 

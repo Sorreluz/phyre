@@ -455,16 +455,16 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     </section>
 
     <section id="patents">
-      <h2>Patent Freedom-to-Operate</h2>
+      <h2>Patent Clearance</h2>
       <p class="section-desc">
-        Active claims from public filings and eliminated claim elements.
+        Active claims from public patent filings and the elements removed by this design.
       </p>
       <div class="stack" id="patents-list"></div>
     </section>
 
     <section id="economics">
-      <h2>Unit Economics &amp; Validation</h2>
-      <p class="section-desc">Gross margin sensitivity across 1k and 10k production volumes.</p>
+      <h2>Cost, Physics Check &amp; Validation</h2>
+      <p class="section-desc">Margin sensitivity across 1,000-unit and 10,000-unit production volumes, plus automated geometry and physics checks.</p>
 
       <div class="sim-box">
         <div class="sim-top">
@@ -478,8 +478,10 @@ def render_dashboard_html(project: PhysicalProject) -> str:
         <div class="sim-stats" id="margin-readout"></div>
       </div>
 
+      <div class="item-card" id="sanity-card" style="margin-bottom:14px;"></div>
+
       <details open>
-        <summary><span>Bill of materials (<span id="bom-count"></span>)</span></summary>
+        <summary><span>Parts list (<span id="bom-count"></span>)</span></summary>
         <div class="details-body">
           <input id="bom-search" class="search-input" placeholder="Filter by part, subsystem, or supplier" />
           <div class="table-wrap"><table id="bom-table"></table></div>
@@ -487,9 +489,9 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       </details>
 
       <details>
-        <summary><span>Physical unknowns &amp; validation protocol</span></summary>
+        <summary><span>Unverified parameters &amp; bench test protocol</span></summary>
         <div class="details-body">
-          <div class="col-label" style="margin-bottom:8px;">Unverified Physical Parameters</div>
+          <div class="col-label" style="margin-bottom:8px;">Parameters Requiring Physical Measurement</div>
           <ul class="unknown-list" id="unknowns-list" style="margin-bottom:16px;"></ul>
           <div class="col-label" style="margin-bottom:8px;">Bench Validation Protocol</div>
           <div class="table-wrap"><table id="validation-table"></table></div>
@@ -499,7 +501,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
   </main>
 
   <footer>
-    <span>PhyRE · Public OSINT Hardware Synthesis</span>
+    <span>PhyRE · Public-Data Hardware Synthesis</span>
     <span id="footer-meta"></span>
   </footer>
 
@@ -535,28 +537,29 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     document.getElementById("hero-eyebrow").textContent = `${{P.category}} · Technical Synthesis`;
     document.getElementById("hero-title").textContent = P.target_product_name || P.project_name;
     document.getElementById("hero-lead").textContent =
-      `OSINT synthesis of ${{(P.products || []).length}} reference systems` +
+      `Public-data synthesis of ${{(P.products || []).length}} reference systems` +
       (P.anchor_product ? ` (anchor: ${{P.anchor_product}}).` : ".");
 
+    const ps = A.physical_sanity || {{ passed: true, error_count: 0, warning_count: 0, issues: [], landed_cost_1k: null }};
     const keptCount = (rt.verdict_breakdown.KEEP || 0) + (rt.verdict_breakdown.KEEP_HARDENED || 0);
     const rejectedCount = rt.verdict_breakdown.REJECT || 0;
     const metrics = [
       {{
-        label: "Unit BOM (1k)",
+        label: "Parts Cost (1,000 units)",
         value: usd(bom.mass_prod_1k_unit_usd),
-        note: `Raw floor: ${{usd(ii.hardware_raw_material_floor_usd)}} · Reference retail: ${{usd(ii.hardware_market_retail_usd)}} (${{ii.hardware_idiot_index ? ii.hardware_idiot_index.toFixed(1) + "x" : "—"}})`,
+        note: `Raw materials: ${{usd(ii.hardware_raw_material_floor_usd)}} · Reference retail: ${{usd(ii.hardware_market_retail_usd)}} (${{ii.hardware_idiot_index ? ii.hardware_idiot_index.toFixed(1) + "x" : "—"}})`,
       }},
       {{
-        label: "Consumable Ratio",
+        label: "Consumable Markup",
         value: ii.consumable_idiot_index ? `${{Math.round(ii.consumable_idiot_index)}}x` : "—",
         note: ii.consumable_idiot_index
-          ? `${{usd(ii.consumable_annual_retail_usd)}}/yr retail vs. ${{usd2(ii.consumable_raw_material_floor_usd)}} raw media`
+          ? `${{usd(ii.consumable_annual_retail_usd)}}/year retail vs. ${{usd2(ii.consumable_raw_material_floor_usd)}} raw media`
           : "None",
       }},
       {{
-        label: "Audit Status",
-        value: fto.blockers.length === 0 && rt.gate_passed ? "Clear" : "Pending",
-        note: `${{keptCount}} retained, ${{rejectedCount}} rejected · ${{fto.blockers.length}} patent blockers`,
+        label: "Verification Status",
+        value: fto.blockers.length === 0 && rt.gate_passed && ps.passed ? "Clear" : "Review",
+        note: `${{keptCount}} retained, ${{rejectedCount}} rejected · ${{ps.error_count}} geometry errors, ${{fto.blockers.length}} patent blockers`,
       }},
     ];
     document.getElementById("hero-metrics").innerHTML = metrics.map((m) => `
@@ -592,7 +595,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     `).join("");
 
     document.getElementById("products-table").innerHTML = `
-      <thead><tr><th>System</th><th class="num">Retail</th><th class="num">Consumables / yr</th><th>OEM</th><th>Certifications</th></tr></thead>
+      <thead><tr><th>System</th><th class="num">Retail</th><th class="num">Consumables / year</th><th>Manufacturer</th><th>Certifications</th></tr></thead>
       <tbody>
         ${{(P.products || []).map((p) => `
           <tr>
@@ -673,30 +676,47 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       const m1k = ((price - bom.mass_prod_1k_unit_usd) / price * 100).toFixed(0);
       const m10k = ((price - bom.mass_prod_10k_unit_usd) / price * 100).toFixed(0);
       const mult = (price / Math.max(bom.mass_prod_1k_unit_usd, 1)).toFixed(1);
+      const landedTxt = ps.landed_cost_1k
+        ? `<span>Estimated landed at 1,000 units: <strong>${{usd2(ps.landed_cost_1k.estimated_landed_1k_usd)}}</strong> (parts + assembly + shipping + warranty)</span>`
+        : "";
       document.getElementById("retail-readout").textContent = `$${{price}}`;
       document.getElementById("margin-readout").innerHTML = `
-        <span><strong>${{m1k}}%</strong> margin at 1k (${{usd2(bom.mass_prod_1k_unit_usd)}} BOM)</span>
-        <span><strong>${{m10k}}%</strong> at 10k (${{usd2(bom.mass_prod_10k_unit_usd)}} BOM)</span>
-        <span>Prototype: <strong>${{usd(bom.prototype_1_unit_usd)}}</strong></span>
+        <span><strong>${{m1k}}%</strong> parts margin at 1,000 units (${{usd2(bom.mass_prod_1k_unit_usd)}})</span>
+        <span><strong>${{m10k}}%</strong> at 10,000 units (${{usd2(bom.mass_prod_10k_unit_usd)}})</span>
+        <span>Single prototype: <strong>${{usd(bom.prototype_1_unit_usd)}}</strong></span>
+        ${{landedTxt}}
       `;
       const tagEl = document.getElementById("channel-tag");
       if (price >= bom.recommended_wholesale_retail_1k_usd) {{
-        tagEl.innerHTML = `<span class="tag tag-green"><span class="dot"></span>Wholesale + DTC (${{mult}}x)</span>`;
+        tagEl.innerHTML = `<span class="tag tag-green"><span class="dot"></span>Retail + Direct sales (${{mult}}x)</span>`;
       }} else if (price >= bom.recommended_dtc_retail_1k_usd) {{
-        tagEl.innerHTML = `<span class="tag tag-green"><span class="dot"></span>DTC viable (${{mult}}x)</span>`;
+        tagEl.innerHTML = `<span class="tag tag-green"><span class="dot"></span>Direct sales viable (${{mult}}x)</span>`;
       }} else {{
-        tagEl.innerHTML = `<span class="tag tag-amber"><span class="dot"></span>Below 3.2x threshold (${{mult}}x)</span>`;
+        tagEl.innerHTML = `<span class="tag tag-amber"><span class="dot"></span>Below 3.2x margin target (${{mult}}x)</span>`;
       }}
     }};
     slider.addEventListener("input", updateSim);
     updateSim();
+
+    const sanityIssues = (ps.issues || []).map((i) =>
+      `<li style="color:${{i.severity === "ERROR" ? "var(--red)" : "var(--amber)"}};"><strong>${{esc(i.component)}}:</strong> ${{esc(i.message)}}</li>`
+    ).join("");
+    document.getElementById("sanity-card").innerHTML = `
+      <div class="item-top">
+        <div class="item-title">Automated Physical Sanity Check (Geometry, Airflow &amp; Power)</div>
+        <span class="tag ${{ps.passed && ps.warning_count === 0 ? "tag-green" : ps.passed ? "tag-amber" : "tag-red"}}">
+          <span class="dot"></span>${{ps.passed && ps.warning_count === 0 ? "Passed" : ps.passed ? ps.warning_count + " warning(s)" : ps.error_count + " error(s)"}}
+        </span>
+      </div>
+      ${{sanityIssues ? `<ul class="unknown-list">${{sanityIssues}}</ul>` : `<p class="item-body">Declared components fit inside the ${{P.enclosure.width_mm}} x ${{P.enclosure.depth_mm}} x ${{P.enclosure.height_mm}} mm enclosure and pass loaded airflow and power checks.</p>`}}
+    `;
 
     document.getElementById("bom-count").textContent = `${{(P.bom || []).length}} items`;
     const renderBom = (q = "") => {{
       const term = q.trim().toLowerCase();
       const rows = (P.bom || []).filter((b) => !term || `${{b.subsystem}} ${{b.item}} ${{b.specification}} ${{b.sourcing_channel}}`.toLowerCase().includes(term));
       document.getElementById("bom-table").innerHTML = `
-        <thead><tr><th>Component</th><th>Subsystem</th><th class="num">Prototype</th><th class="num">1k Unit</th><th>Supplier</th></tr></thead>
+        <thead><tr><th>Component</th><th>Subsystem</th><th class="num">Prototype</th><th class="num">1,000-unit Cost</th><th>Supplier</th></tr></thead>
         <tbody>
           ${{rows.map((b) => `
             <tr>

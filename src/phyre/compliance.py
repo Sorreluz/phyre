@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .models import Confidence
+from .physics import run_physical_sanity_checks
 from .pipeline import PROJECT_FILENAME, evaluate_stage_gates, load_project
 
 # File extensions forbidden in clean-room public OSINT repositories:
@@ -88,6 +89,11 @@ def check_project_provenance(
             f"Incomplete stages ({gates['stages_completed']}/{gates['stages_total']}): {incomplete}"
         )
 
+    physics = run_physical_sanity_checks(project)
+    for issue in physics["issues"]:
+        if issue["severity"] == "ERROR":
+            errors.append(f"Physical sanity error ({issue['check']}): {issue['message']}")
+
     return {
         "project": project.project_name,
         "path": str(project_path),
@@ -95,6 +101,8 @@ def check_project_provenance(
         "stages_completed": gates["stages_completed"],
         "stages_total": gates["stages_total"],
         "missing_sources": missing_sources,
+        "physical_errors": physics["error_count"],
+        "physical_warnings": physics["warning_count"],
         "errors": errors,
     }
 

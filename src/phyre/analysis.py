@@ -11,6 +11,7 @@ from .models import (
     RedTeamBucket,
     RedTeamVerdict,
 )
+from .physics import run_physical_sanity_checks
 
 
 def calculate_idiot_index(
@@ -244,4 +245,5 @@ def run_full_analysis(project: PhysicalProject) -> dict[str, Any]:
         "patent_fto": analyze_patent_fto(project),
         "chestertons_fence_red_team": analyze_red_team_chestertons_fence(project),
         "bom_economics": analyze_bom_economics(project.bom, project.target_retail_usd),
+        "physical_sanity": run_physical_sanity_checks(project),
     }

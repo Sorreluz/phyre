@@ -12,6 +12,7 @@ from . import __version__
 from .analysis import run_full_analysis
 from .compliance import run_compliance_check
 from .generators import compile_project_artifacts
+from .materials import lookup_material
 from .mcp_server import run_stdio_server
 from .osint import build_osint_plan, lookup_fcc_id, lookup_patents_live
 from .pipeline import evaluate_stage_gates, init_workspace, load_project
@@ -129,10 +130,32 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     print(f"    Verdicts: {rt['verdict_breakdown']}")
     print(f"    Buckets:  {rt['bucket_breakdown']}")
 
-    print("\n[4] BOM Should-Cost & Retail Channel Viability")
-    print(f"    1-Unit Proto: ${bom['prototype_1_unit_usd']:.2f} | 1k Mass: ${bom['mass_prod_1k_unit_usd']:.2f} | 10k Mass: ${bom['mass_prod_10k_unit_usd']:.2f}")
-    print(f"    Target Retail: ${bom['target_retail_usd']:.2f} | Margin @1k: {bom['gross_margin_1k_pct']}% | Margin @10k: {bom['gross_margin_10k_pct']}%")
+    print("\n[4] Parts Cost, Landed Estimate & Distribution Margins")
+    print(f"    1-Unit Prototype: ${bom['prototype_1_unit_usd']:.2f} | 1k Parts: ${bom['mass_prod_1k_unit_usd']:.2f} | 10k Parts: ${bom['mass_prod_10k_unit_usd']:.2f}")
+    ps = report.get("physical_sanity") or {}
+    if ps.get("landed_cost_1k"):
+        lc = ps["landed_cost_1k"]
+        print(f"    Estimated Landed Cost @1k (parts + assembly + freight + warranty): ${lc['estimated_landed_1k_usd']:.2f}")
+    print(f"    Target Retail: ${bom['target_retail_usd']:.2f} | Parts Margin @1k: {bom['gross_margin_1k_pct']}% | Parts Margin @10k: {bom['gross_margin_10k_pct']}%")
     print(f"    Verdict: {bom['channel_verdict']}")
+
+    print("\n[5] Automated Physical Sanity Check (Geometry, Airflow & Power)")
+    status_label = "PASSED" if ps.get("passed", True) else "FAILED"
+    print(f"    Status: {status_label} ({ps.get('error_count', 0)} errors, {ps.get('warning_count', 0)} warnings)")
+    for issue in ps.get("issues", []):
+        print(f"    [{issue['severity']}] {issue['component']}: {issue['message']}")
+    return 0
+
+
+def _cmd_materials(args: argparse.Namespace) -> int:
+    rows = lookup_material(args.query or "")
+    if args.json:
+        _print_json(rows)
+        return 0
+    print("Commodity Raw-Material Cost Reference (USD / kg):")
+    for r in rows:
+        lo, hi = r["range_usd_per_kg"]
+        print(f"  - {r['key']:30s} ${r['usd_per_kg']:5.2f}/kg  (range ${lo:.2f}-${hi:.2f})  {r['label']}")
     return 0
 
 
@@ -297,10 +320,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_fcc.add_argument("--query", default="", help="Product name search")
     p_fcc.set_defaults(func=_cmd_osint)
 
-    p_an = sub.add_parser("analyze", help="Run Idiot Index, Patent FTO, Chesterton's Fence, and BOM Economics")
+    p_an = sub.add_parser("analyze", help="Run raw-material ratio, patent clearance, constraint audit, cost, and physical sanity checks")
     p_an.add_argument("project_path", help="Path to project directory or project.json")
     p_an.add_argument("--json", action="store_true")
     p_an.set_defaults(func=_cmd_analyze)
+
+    p_mat = sub.add_parser("materials", help="List built-in commodity raw-material reference costs (USD/kg)")
+    p_mat.add_argument("query", nargs="?", default="", help="Optional filter (e.g., aluminum, carbon, polymer)")
+    p_mat.add_argument("--json", action="store_true")
+    p_mat.set_defaults(func=_cmd_materials)
 
     p_comp = sub.add_parser("compile", help="Compile project.json into DOSSIER.md, BOM CSV, and CadQuery CAD starter")
     p_comp.add_argument("project_path", help="Path to project directory or project.json")
