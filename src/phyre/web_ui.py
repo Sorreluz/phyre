@@ -1242,18 +1242,28 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       // Front magnetic tool-free service door (clean uninterrupted powder-coated panel with hairline shadow gap)
       addBox(faces, 0, 0, hd - t / 2 + spread * 1.1, w - 12, h - 12, t, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.22)", strokeW: 0.9 });
 
-      // Top aluminum frame collar + flush dark OLED strip + machined satin-aluminum rotary control dial
+      // Top aluminum 4-rail collar frame (real open cavity around the recessed fan deck so zero Z-fighting!)
       const topY = hh - t / 2 + spread * 0.72;
-      addBox(faces, 0, topY, 0, w, t, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
-      // Flush front-top dark OLED status bezel + rotary dial
-      const bezelZ = hd - 34;
-      addBox(faces, -20, topY + t / 2 + 1.5, bezelZ, w * 0.62, 3, 24, charcoal);
-      addCyl(faces, hw - 48, topY + t / 2 + 8, bezelZ, 16, 14, 16, alumDial, { stroke: "rgba(24,24,27,0.3)" });
-
-      // Internal fan array deck (6 matte black fans with hubs) + dark charcoal linear exhaust louver grille hovering above
       const deckW = w - 64, deckD = d - 94, deckZ = -18;
-      const fanY = hh + spread * 1.15;
-      addBox(faces, 0, fanY - 14, deckZ, deckW, 18, deckD, charcoal, { alpha: xray ? 0.65 : 1 });
+      const frontStripD = (hd - (deckZ + deckD / 2));
+      const backStripD = (hd + (deckZ - deckD / 2));
+      const sideRailW = (w - deckW) / 2;
+      // Front top strip (holds flush dark display strip + satin-aluminum rotary dial)
+      addBox(faces, 0, topY, hd - frontStripD / 2, w, t, frontStripD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+      // Back top strip
+      addBox(faces, 0, topY, -hd + backStripD / 2, w, t, backStripD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+      // Left & right top side rails flanking the exhaust cavity
+      addBox(faces, -hw + sideRailW / 2, topY, deckZ, sideRailW, t, deckD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+      addBox(faces, hw - sideRailW / 2, topY, deckZ, sideRailW, t, deckD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+
+      // Flush front-top dark status bezel + machined satin-aluminum rotary control dial
+      const bezelZ = hd - frontStripD * 0.5;
+      addBox(faces, -24, topY + t / 2 + 1.5, bezelZ, w * 0.58, 3, Math.min(22, frontStripD * 0.55), charcoal);
+      addCyl(faces, hw - 44, topY + t / 2 + 8, bezelZ, 15, 14, 16, alumDial, { stroke: "rgba(24,24,27,0.3)" });
+
+      // Recessed matte-black fan array deck seated cleanly inside the open top cavity
+      const fanY = hh - 10 + spread * 1.15;
+      addBox(faces, 0, fanY - 8, deckZ, deckW - 4, 14, deckD - 4, charcoal, { alpha: xray ? 0.65 : 1 });
 
       if (fanCount >= 2 && fanDia > 0) {
         let rows = 1;
@@ -1261,28 +1271,28 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           if (fanCount % r === 0) rows = r;
         }
         const cols = fanCount / rows;
-        const stepX = deckW / cols;
-        const stepZ = deckD / rows;
+        const stepX = (deckW - 12) / cols;
+        const stepZ = (deckD - 12) / rows;
         const hubR = Math.min(stepX, stepZ) * 0.22;
         for (let r = 0; r < rows; r++) {
           for (let c = 0; c < cols; c++) {
-            const fx = -deckW / 2 + (c + 0.5) * stepX;
-            const fz = deckZ - deckD / 2 + (r + 0.5) * stepZ;
-            addCyl(faces, fx, fanY - 6, fz, hubR * 1.9, 14, 14, slate);
-            addCyl(faces, fx, fanY - 3, fz, hubR * 0.7, 16, 12, charcoal);
+            const fx = -(deckW - 12) / 2 + (c + 0.5) * stepX;
+            const fz = deckZ - (deckD - 12) / 2 + (r + 0.5) * stepZ;
+            addCyl(faces, fx, fanY, fz, hubR * 1.85, 10, 14, slate);
+            addCyl(faces, fx, fanY + 2, fz, hubR * 0.65, 12, 12, charcoal);
           }
         }
       }
 
-      // Protective dark charcoal slatted top exhaust louver grille
-      const grilleY = hh + 4 + spread * 1.68;
+      // Protective dark charcoal slatted top exhaust louver grille flush at top plane (lifts cleanly when exploded)
+      const grilleY = hh + 2 + spread * 1.68;
       const barCount = 9;
       for (let i = 0; i < barCount; i++) {
         const bz = deckZ - deckD / 2 + 8 + (i / (barCount - 1)) * (deckD - 16);
-        addBox(faces, 0, grilleY, bz, deckW - 6, 4, 5, charcoal);
+        addBox(faces, 0, grilleY, bz, deckW - 8, 4, 5, charcoal);
       }
-      addBox(faces, -deckW / 2 + 4, grilleY, deckZ, 8, 5, deckD, charcoal);
-      addBox(faces, deckW / 2 - 4, grilleY, deckZ, 8, 5, deckD, charcoal);
+      addBox(faces, -deckW / 2 + 4, grilleY, deckZ, 7, 5, deckD - 4, charcoal);
+      addBox(faces, deckW / 2 - 4, grilleY, deckZ, 7, 5, deckD - 4, charcoal);
 
       // Subtle dashed IKEA guide lines when exploded
       if (explodeCurrent > 0.06) {
