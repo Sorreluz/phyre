@@ -1558,13 +1558,13 @@ def render_dashboard_html(project: PhysicalProject) -> str:
 
     renderHandoff(
       "handoff-1",
-      "Click the Buy links above to order one prototype set, then lay every part out on a clear workbench and check quantities before cutting or wiring.",
-      `Check current stock and exact part numbers for all ${{(P.bom || []).length}} components in ${{targetName}}, flag any long-lead parts, and update bom_should_cost.csv with direct in-stock drop-in alternatives.`
+      "Approve checkout on the carts staged by your agent, then unbox the delivered parts on a clear workbench.",
+      `Find in-stock parts matching all ${{(P.bom || []).length}} components in ${{targetName}}, swap drop-in equivalents if anything is unavailable, add them to supplier shopping carts, and return the staged cart links and total for final checkout approval.`
     );
     renderHandoff(
       "handoff-2",
-      `Upload the generated cut files to a local sheet-metal or 3D-printing shop (${{enc.width_mm}} × ${{enc.depth_mm}} × ${{enc.height_mm}} mm), then bolt the panels together and seat the perimeter sealing gaskets.`,
-      `Expand cad_starter.py for ${{targetName}} (${{enc.width_mm}} × ${{enc.depth_mm}} × ${{enc.height_mm}} mm, ${{enc.wall_mm}} mm wall) to include exact fastener holes, ${{fanCount >= 2 ? fanCount + " circular " + fanDia + " mm fan cutouts, " : ""}}gasket flanges, and flat-pattern fabrication drawings ready for cutting.`
+      "Approve the fabrication order staged by your agent, then bolt the delivered panels together and seat the perimeter sealing gaskets.",
+      `Expand cad_starter.py for ${{targetName}} (${{enc.width_mm}} × ${{enc.depth_mm}} × ${{enc.height_mm}} mm, ${{enc.wall_mm}} mm wall) with exact fastener holes, ${{fanCount >= 2 ? fanCount + " circular " + fanDia + " mm fan cutouts, " : ""}}gasket flanges, and flat-pattern cut files; upload the files to a metal-cutting or 3D-printing shop and stage the quote for checkout approval.`
     );
     renderHandoff(
       "handoff-3",
