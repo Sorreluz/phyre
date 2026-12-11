@@ -1072,13 +1072,15 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     `).join("");
 
-    // Detect geometry features from BOM
+    // Detect geometry archetype from category & parts list
+    const allBomText = bomItems.map((b) => b.item + " " + b.specification + " " + b.subsystem).join(" ");
     const fanItem = bomItems.find((b) => /fan/i.test(b.item + " " + b.specification));
     const fanMatch = fanItem ? (fanItem.item + " " + fanItem.specification).match(/(\d+)\s*[xX×]\s*(\d{2,3})\s*mm/) : null;
     const fanCount = fanMatch ? Number(fanMatch[1]) : 0;
     const fanDia = fanMatch ? Number(fanMatch[2]) : 0;
     const filterItem = bomItems.find((b) => /filter|hepa|carbon|panel/i.test(b.item + " " + b.specification));
-    const hasSidePanels = bomItems.some((b) => b.proto_qty >= 2 && /filter|panel/i.test(b.item + " " + b.specification));
+    const hasSidePanels = fanCount >= 2 && bomItems.some((b) => b.proto_qty >= 2 && /filter|panel/i.test(b.item + " " + b.specification));
+    const isWaterProduct = fanCount === 0 && /water|osmosis|carafe|pump|espresso|coffee|fluid/i.test((P.category || "") + " " + allBomText);
 
     // STEP 1: Shaded Industrial-Design 3D Engine (Lambertian lighting, back-face culling, Studio/Exploded/X-Ray + STL + Illustrated)
     document.getElementById("frame-sub").textContent =
@@ -1190,112 +1192,156 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 
       const faces = [];
       const stone = [240, 238, 232];
-      const stoneInner = [224, 221, 214];
       const charcoal = [44, 45, 49];
       const slate = [66, 68, 74];
       const filterWhite = [232, 232, 228];
       const pcbGreen = [38, 86, 62];
       const alumDial = [212, 214, 218];
+      const glassTint = [214, 228, 234];
+      const smokeTank = [148, 154, 162];
 
       // 4 Matte black silicone feet under base
       const footY = -hh - 8 - spread * 0.9;
-      [[-hw + 38, -hd + 38], [hw - 38, -hd + 38], [-hw + 38, hd - 38], [hw - 38, hd - 38]].forEach(([fx, fz]) => {
-        addCyl(faces, fx, footY, fz, 18, 16, 12, charcoal);
+      [[-hw + 28, -hd + 28], [hw - 28, -hd + 28], [-hw + 28, hd - 28], [hw - 28, hd - 28]].forEach(([fx, fz]) => {
+        addCyl(faces, fx, footY, fz, Math.min(18, w * 0.08), 14, 12, charcoal);
       });
 
       // Base plate (D)
       addBox(faces, 0, -hh + t / 2 - spread * 0.85, 0, w, t, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
 
       // Internal controller board mounted on base standoffs
-      addBox(faces, 0, -hh + t + 14 - spread * 0.45, 0, Math.min(w * 0.34, 140), 10, Math.min(d * 0.34, 100), pcbGreen, { stroke: "rgba(24,24,27,0.35)" });
-      addBox(faces, -12, -hh + t + 21 - spread * 0.45, 4, 28, 6, 28, charcoal);
+      addBox(faces, isWaterProduct ? hw * 0.25 : 0, -hh + t + 14 - spread * 0.45, isWaterProduct ? -10 : 0, Math.min(w * 0.34, 120), 10, Math.min(d * 0.28, 95), pcbGreen, { stroke: "rgba(24,24,27,0.35)" });
+      addBox(faces, isWaterProduct ? hw * 0.25 : -12, -hh + t + 21 - spread * 0.45, isWaterProduct ? -8 : 4, 24, 6, 24, charcoal);
 
-      // Back panel
-      addBox(faces, 0, 0, -hd + t / 2 - spread * 0.85, w, h, t, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
-
-      // Left & Right side structural walls + vertical precision louver slats + recessed filter bays
-      [-1, 1].forEach((side) => {
-        const sx = side * (hw - t / 2 + spread * 0.72);
-        // Outer perimeter frame of side panel
-        const borderH = 34, borderD = 32;
-        addBox(faces, sx, hh - borderH / 2, 0, t, borderH, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
-        addBox(faces, sx, -hh + borderH / 2, 0, t, borderH, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
-        addBox(faces, sx, 0, -hd + borderD / 2, t, h - borderH * 2, borderD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
-        addBox(faces, sx, 0, hd - borderD / 2, t, h - borderH * 2, borderD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
-
-        if (hasSidePanels) {
-          // Vertical louver bars across the intake window
-          const louverCount = 7;
-          const spanD = d - borderD * 2 - 14;
-          for (let i = 0; i < louverCount; i++) {
-            const lz = -spanD / 2 + (i / (louverCount - 1)) * spanD;
-            addBox(faces, sx, 0, lz, t * 0.85, h - borderH * 2, 10, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.14)" });
-          }
-          // Recessed pleated HEPA filter cartridge with charcoal foam gasket frame (slides outward further in Exploded view!)
-          const fx = side * (hw - t - 22 + spread * 1.55);
-          const fh = h - borderH * 2 - 12;
-          const fd = d - borderD * 2 - 10;
-          addBox(faces, fx, 0, 0, 32, fh, fd, charcoal, { stroke: "rgba(24,24,27,0.35)" });
-          addBox(faces, fx + side * 4, 0, 0, 26, fh - 16, fd - 16, filterWhite, { stroke: "rgba(24,24,27,0.18)" });
-        } else {
-          addBox(faces, sx, 0, 0, t, h - borderH * 2, d - borderD * 2, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
-        }
-      });
-
-      // Front magnetic tool-free service door (clean uninterrupted powder-coated panel with hairline shadow gap)
-      addBox(faces, 0, 0, hd - t / 2 + spread * 1.1, w - 12, h - 12, t, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.22)", strokeW: 0.9 });
-
-      // Top aluminum 4-rail collar frame (real open cavity around the recessed fan deck so zero Z-fighting!)
       const topY = hh - t / 2 + spread * 0.72;
       const deckW = w - 64, deckD = d - 94, deckZ = -18;
-      const frontStripD = (hd - (deckZ + deckD / 2));
-      const backStripD = (hd + (deckZ - deckD / 2));
-      const sideRailW = (w - deckW) / 2;
-      // Front top strip (holds flush dark display strip + satin-aluminum rotary dial)
-      addBox(faces, 0, topY, hd - frontStripD / 2, w, t, frontStripD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
-      // Back top strip
-      addBox(faces, 0, topY, -hd + backStripD / 2, w, t, backStripD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
-      // Left & right top side rails flanking the exhaust cavity
-      addBox(faces, -hw + sideRailW / 2, topY, deckZ, sideRailW, t, deckD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
-      addBox(faces, hw - sideRailW / 2, topY, deckZ, sideRailW, t, deckD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+      let grilleY = hh + 2 + spread * 1.68;
 
-      // Flush front-top dark status bezel + machined satin-aluminum rotary control dial
-      const bezelZ = hd - frontStripD * 0.5;
-      addBox(faces, -24, topY + t / 2 + 1.5, bezelZ, w * 0.58, 3, Math.min(22, frontStripD * 0.55), charcoal);
-      addCyl(faces, hw - 44, topY + t / 2 + 8, bezelZ, 15, 14, 16, alumDial, { stroke: "rgba(24,24,27,0.3)" });
+      if (isWaterProduct) {
+        // Countertop Water Purifier / Dispenser Architecture
+        const rearTankD = d * 0.27;
+        const alcoveD = d * 0.34;
+        const towerD = d - rearTankD - alcoveD;
+        const towerZ = -hd + rearTankD + towerD / 2;
+        const alcoveZ = hd - alcoveD / 2;
+        const tankZ = -hd + rearTankD / 2 - spread * 1.25;
+        const headH = h * 0.22;
 
-      // Recessed matte-black fan array deck seated cleanly inside the open top cavity
-      const fanY = hh - 10 + spread * 1.15;
-      addBox(faces, 0, fanY - 8, deckZ, deckW - 4, 14, deckD - 4, charcoal, { alpha: xray ? 0.65 : 1 });
+        // Removable smoked-grey translucent rear dual-chamber water cassette
+        addBox(faces, 0, 12, tankZ, w - 12, h - 24, rearTankD - 8, smokeTank, { alpha: xray ? 0.28 : 0.62, stroke: "rgba(24,24,27,0.28)" });
+        addBox(faces, 0, hh - 4, tankZ, w - 10, 8, rearTankD - 6, slate, { alpha: 0.9, stroke: "rgba(24,24,27,0.3)" });
 
-      if (fanCount >= 2 && fanDia > 0) {
-        let rows = 1;
-        for (let r = 1; r <= Math.floor(Math.sqrt(fanCount)); r++) {
-          if (fanCount % r === 0) rows = r;
-        }
-        const cols = fanCount / rows;
-        const stepX = (deckW - 12) / cols;
-        const stepZ = (deckD - 12) / rows;
-        const hubR = Math.min(stepX, stepZ) * 0.22;
-        for (let r = 0; r < rows; r++) {
-          for (let c = 0; c < cols; c++) {
-            const fx = -(deckW - 12) / 2 + (c + 0.5) * stepX;
-            const fz = deckZ - (deckD - 12) / 2 + (r + 0.5) * stepZ;
-            addCyl(faces, fx, fanY, fz, hubR * 1.85, 10, 14, slate);
-            addCyl(faces, fx, fanY + 2, fz, hubR * 0.65, 12, 12, charcoal);
+        // Main folded aluminum mid-tower (back wall + left wall + right magnetic service door)
+        addBox(faces, 0, 0, towerZ - towerD / 2 + t / 2, w, h, t, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+        addBox(faces, -hw + t / 2 - spread * 0.55, 0, towerZ, t, h, towerD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+        addBox(faces, hw - t / 2 + spread * 1.15, 0, towerZ, t, h - 16, towerD - 8, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.24)", strokeW: 0.9 });
+
+        // 3 Vertical cylindrical push-fit inline filter cartridges inside the tower (slide right in Exploded 3D)
+        const fzStep = Math.min(44, (towerD - 28) / 3);
+        [-1, 0, 1].forEach((k) => {
+          addCyl(faces, hw * 0.15 + spread * 0.65, 22, towerZ + k * fzStep, Math.min(20, w * 0.1), h * 0.56, 12, filterWhite, { stroke: "rgba(24,24,27,0.24)" });
+        });
+
+        // 24V Diaphragm booster pump isolated on base next to controller
+        addBox(faces, -hw * 0.22, -hh + t + 28 - spread * 0.35, towerZ, w * 0.36, 42, Math.min(90, towerD * 0.65), charcoal, { stroke: "rgba(24,24,27,0.4)" });
+
+        // Solid top hood overhanging front dispense alcove + flush OLED strip + rotary dial
+        addBox(faces, 0, hh - headH / 2 + spread * 0.55, (towerZ - towerD / 2 + hd) / 2, w, headH, d - rearTankD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
+        addBox(faces, -14, hh - headH * 0.42 + spread * 0.55, hd + 1, w * 0.54, 18, 4, charcoal);
+        addCyl(faces, hw - 34, hh - headH * 0.42 + spread * 0.55, hd + 6, 13, 12, 16, alumDial, { stroke: "rgba(24,24,27,0.35)" });
+
+        // Curved 316L brushed stainless overhead dispense spout
+        addBox(faces, 0, hh - headH - 12 + spread * 0.35, alcoveZ - 10, 14, 14, alcoveD * 0.55, alumDial, { stroke: "rgba(24,24,27,0.35)" });
+        addCyl(faces, 0, hh - headH - 28 + spread * 0.35, alcoveZ + 8, 7, 28, 10, alumDial, { stroke: "rgba(24,24,27,0.35)" });
+
+        // Brushed stainless drip tray + crystal-clear removable borosilicate glass carafe
+        addBox(faces, 0, -hh + t + 6 - spread * 0.35, alcoveZ + spread * 0.9, w - 24, 10, alcoveD - 14, alumDial, { stroke: "rgba(24,24,27,0.3)" });
+        const carafeR = Math.min(w * 0.31, alcoveD * 0.38);
+        const carafeH = h - headH - 84;
+        const carafeY = -hh + t + 12 + carafeH / 2;
+        addCyl(faces, 0, carafeY, alcoveZ + spread * 1.15, carafeR, carafeH, 16, glassTint, { alpha: 0.48, stroke: "rgba(24,24,27,0.28)" });
+        addCyl(faces, 0, carafeY + carafeH / 2 + 4, alcoveZ + spread * 1.15, carafeR * 0.88, 8, 16, alumDial, { stroke: "rgba(24,24,27,0.3)" });
+      } else {
+        // Back panel
+        addBox(faces, 0, 0, -hd + t / 2 - spread * 0.85, w, h, t, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
+
+        // Left & Right side structural walls (+ vertical louver slats & filters when present)
+        [-1, 1].forEach((side) => {
+          const sx = side * (hw - t / 2 + spread * 0.72);
+          const borderH = 34, borderD = 32;
+          addBox(faces, sx, hh - borderH / 2, 0, t, borderH, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
+          addBox(faces, sx, -hh + borderH / 2, 0, t, borderH, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
+          addBox(faces, sx, 0, -hd + borderD / 2, t, h - borderH * 2, borderD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
+          addBox(faces, sx, 0, hd - borderD / 2, t, h - borderH * 2, borderD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
+
+          if (hasSidePanels) {
+            const louverCount = 7;
+            const spanD = d - borderD * 2 - 14;
+            for (let i = 0; i < louverCount; i++) {
+              const lz = -spanD / 2 + (i / (louverCount - 1)) * spanD;
+              addBox(faces, sx, 0, lz, t * 0.85, h - borderH * 2, 10, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.14)" });
+            }
+            const fx = side * (hw - t - 22 + spread * 1.55);
+            const fh = h - borderH * 2 - 12;
+            const fd = d - borderD * 2 - 10;
+            addBox(faces, fx, 0, 0, 32, fh, fd, charcoal, { stroke: "rgba(24,24,27,0.35)" });
+            addBox(faces, fx + side * 4, 0, 0, 26, fh - 16, fd - 16, filterWhite, { stroke: "rgba(24,24,27,0.18)" });
+          } else {
+            addBox(faces, sx, 0, 0, t, h - borderH * 2, d - borderD * 2, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
           }
+        });
+
+        // Front magnetic tool-free service door
+        addBox(faces, 0, 0, hd - t / 2 + spread * 1.1, w - 12, h - 12, t, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.22)", strokeW: 0.9 });
+
+        if (fanCount >= 2 && fanDia > 0) {
+          // Open 4-rail top collar + recessed fan deck + slatted exhaust louver grille
+          const frontStripD = (hd - (deckZ + deckD / 2));
+          const backStripD = (hd + (deckZ - deckD / 2));
+          const sideRailW = (w - deckW) / 2;
+          addBox(faces, 0, topY, hd - frontStripD / 2, w, t, frontStripD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+          addBox(faces, 0, topY, -hd + backStripD / 2, w, t, backStripD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+          addBox(faces, -hw + sideRailW / 2, topY, deckZ, sideRailW, t, deckD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+          addBox(faces, hw - sideRailW / 2, topY, deckZ, sideRailW, t, deckD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.16)" });
+
+          const bezelZ = hd - frontStripD * 0.5;
+          addBox(faces, -24, topY + t / 2 + 1.5, bezelZ, w * 0.58, 3, Math.min(22, frontStripD * 0.55), charcoal);
+          addCyl(faces, hw - 44, topY + t / 2 + 8, bezelZ, 15, 14, 16, alumDial, { stroke: "rgba(24,24,27,0.3)" });
+
+          const fanY = hh - 10 + spread * 1.15;
+          addBox(faces, 0, fanY - 8, deckZ, deckW - 4, 14, deckD - 4, charcoal, { alpha: xray ? 0.65 : 1 });
+
+          let rows = 1;
+          for (let r = 1; r <= Math.floor(Math.sqrt(fanCount)); r++) {
+            if (fanCount % r === 0) rows = r;
+          }
+          const cols = fanCount / rows;
+          const stepX = (deckW - 12) / cols;
+          const stepZ = (deckD - 12) / rows;
+          const hubR = Math.min(stepX, stepZ) * 0.22;
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const fx = -(deckW - 12) / 2 + (c + 0.5) * stepX;
+              const fz = deckZ - (deckD - 12) / 2 + (r + 0.5) * stepZ;
+              addCyl(faces, fx, fanY, fz, hubR * 1.85, 10, 14, slate);
+              addCyl(faces, fx, fanY + 2, fz, hubR * 0.65, 12, 12, charcoal);
+            }
+          }
+
+          const barCount = 9;
+          for (let i = 0; i < barCount; i++) {
+            const bz = deckZ - deckD / 2 + 8 + (i / (barCount - 1)) * (deckD - 16);
+            addBox(faces, 0, grilleY, bz, deckW - 8, 4, 5, charcoal);
+          }
+          addBox(faces, -deckW / 2 + 4, grilleY, deckZ, 7, 5, deckD - 4, charcoal);
+          addBox(faces, deckW / 2 - 4, grilleY, deckZ, 7, 5, deckD - 4, charcoal);
+        } else {
+          // Solid clean closed top plate + flush display strip & machined rotary dial
+          addBox(faces, 0, topY, 0, w, t, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
+          addBox(faces, -20, topY + t / 2 + 1.5, hd - 34, w * 0.56, 3, 22, charcoal);
+          addCyl(faces, hw - 44, topY + t / 2 + 8, hd - 34, 15, 14, 16, alumDial, { stroke: "rgba(24,24,27,0.3)" });
         }
       }
-
-      // Protective dark charcoal slatted top exhaust louver grille flush at top plane (lifts cleanly when exploded)
-      const grilleY = hh + 2 + spread * 1.68;
-      const barCount = 9;
-      for (let i = 0; i < barCount; i++) {
-        const bz = deckZ - deckD / 2 + 8 + (i / (barCount - 1)) * (deckD - 16);
-        addBox(faces, 0, grilleY, bz, deckW - 8, 4, 5, charcoal);
-      }
-      addBox(faces, -deckW / 2 + 4, grilleY, deckZ, 7, 5, deckD - 4, charcoal);
-      addBox(faces, deckW / 2 - 4, grilleY, deckZ, 7, 5, deckD - 4, charcoal);
 
       // Subtle dashed IKEA guide lines when exploded
       if (explodeCurrent > 0.06) {
@@ -1443,6 +1489,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       const illusBtn = document.getElementById("btn-illustrated");
       illusBtn.style.display = "inline-block";
       illusBtn.addEventListener("click", () => setViewerMode("illustrated"));
+      setViewerMode("illustrated");
+    } else {
+      draw3D();
     }
 
     let dragging = false, lastX = 0, lastY = 0;
@@ -1456,7 +1505,6 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       lastY = e.clientY;
       draw3D();
     });
-    draw3D();
 
     // Visual Panel Cut Sheet (4 pictorial cards beneath 3D viewer)
     const cutPanels = [
@@ -1585,6 +1633,56 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         `Bolt all ${fanCount} fans onto the top plate with airflow arrows pointing upward.`,
         "Press continuous closed-cell foam gasket strips around both left and right intake flanges.",
         `Slide both ${filterItem ? clip(filterItem.item, 32) : "filter panels"} tightly against the seals and latch the service door.`,
+      ].map((t, i) => `<div class="micro-step"><span class="micro-num">${i + 1}</span><span>${esc(t)}</span></div>`).join("");
+    } else if (isWaterProduct) {
+      document.getElementById("mount-title").textContent = "Plumb pump, filters & vessels";
+      document.getElementById("mount-sub").textContent =
+        "Isolate the booster pump on silicone mounts in the base, clip the vertical filters inside the side bay, and seat the overhead spout and rear tank.";
+      document.getElementById("mount-svg-wrap").innerHTML = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 270" width="100%" style="max-width:820px;display:block;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif;">
+          <!-- Step 1: Rear Dual-Chamber Tank -->
+          <rect x="34" y="42" width="124" height="176" rx="8" fill="#f4f4f2" stroke="#18181b" stroke-width="1.8"/>
+          <line x1="96" y1="42" x2="96" y2="218" stroke="#18181b" stroke-width="1.4" stroke-dasharray="4 3"/>
+          <text x="65" y="130" text-anchor="middle" font-size="10" font-weight="700" fill="#18181b">FRESH</text>
+          <text x="127" y="130" text-anchor="middle" font-size="10" font-weight="600" fill="#71717a">REJECT</text>
+          <circle cx="96" cy="24" r="11" fill="#18181b"/><text x="96" y="28" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">1</text>
+          <text x="96" y="242" text-anchor="middle" font-size="11.5" font-weight="600" fill="#18181b">Dual-chamber rear tank</text>
+
+          <!-- Overhead siphon flow arrow -->
+          <path d="M158 76h58M208 70l8 6-8 6" fill="none" stroke="#18181b" stroke-width="1.8"/>
+
+          <!-- Step 2: Vertical 3-Cartridge Bay + Base Pump -->
+          <rect x="224" y="42" width="290" height="176" rx="8" fill="#ffffff" stroke="#18181b" stroke-width="2"/>
+          <!-- 3 vertical inline cartridges -->
+          <rect x="252" y="58" width="38" height="92" rx="10" fill="#fafaf9" stroke="#18181b" stroke-width="1.5"/>
+          <text x="271" y="108" text-anchor="middle" font-size="9" font-weight="700" fill="#18181b">PRE</text>
+          <rect x="304" y="54" width="46" height="100" rx="12" fill="#fafaf9" stroke="#18181b" stroke-width="1.8"/>
+          <text x="327" y="108" text-anchor="middle" font-size="9.5" font-weight="700" fill="#18181b">1812</text>
+          <rect x="364" y="58" width="38" height="92" rx="10" fill="#fafaf9" stroke="#18181b" stroke-width="1.5"/>
+          <text x="383" y="108" text-anchor="middle" font-size="9" font-weight="700" fill="#18181b">pH+</text>
+          <!-- Base pump & isolated controller -->
+          <rect x="248" y="170" width="108" height="34" rx="5" fill="#18181b"/>
+          <text x="302" y="191" text-anchor="middle" font-size="10" font-weight="700" fill="#ffffff">24V PUMP</text>
+          <rect x="380" y="170" width="112" height="34" rx="5" fill="#f0fdf4" stroke="#15803d" stroke-width="1.4"/>
+          <text x="436" y="191" text-anchor="middle" font-size="10" font-weight="700" fill="#15803d">CONTROLLER</text>
+          <circle cx="369" cy="24" r="11" fill="#18181b"/><text x="369" y="28" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">2</text>
+          <text x="369" y="242" text-anchor="middle" font-size="11.5" font-weight="600" fill="#18181b">Push-fit vertical filters &amp; damped base</text>
+
+          <!-- Clean dispense spout arrow -->
+          <path d="M514 86h90v26M598 104l6 8 6-8" fill="none" stroke="#18181b" stroke-width="2"/>
+
+          <!-- Step 3: Free-standing Glass Carafe on Stainless Drip Tray -->
+          <rect x="564" y="122" width="80" height="82" rx="10" fill="#ffffff" stroke="#18181b" stroke-width="1.8"/>
+          <path d="M644 140h14a10 10 0 0 1 0 38h-14" fill="none" stroke="#18181b" stroke-width="1.8"/>
+          <rect x="548" y="206" width="118" height="12" rx="4" fill="#e7e5e4" stroke="#18181b" stroke-width="1.4"/>
+          <circle cx="604" cy="24" r="11" fill="#18181b"/><text x="604" y="28" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">3</text>
+          <text x="604" y="242" text-anchor="middle" font-size="11.5" font-weight="600" fill="#18181b">Glass carafe &amp; drip tray</text>
+        </svg>
+      `;
+      document.getElementById("mount-steps").innerHTML = [
+        "Mount the 24V booster pump on its four silicone isolation feet and place the controller board inside the dry base compartment.",
+        "Clip the pre-filter, 1812 membrane vessel, and mineral cartridge vertically inside the side bay with quick-connect food-grade tubing.",
+        "Seat the brushed stainless drip tray, free-standing glass carafe under the overhead spout, and dual-chamber rear tank.",
       ].map((t, i) => `<div class="micro-step"><span class="micro-num">${i + 1}</span><span>${esc(t)}</span></div>`).join("");
     } else {
       document.getElementById("mount-title").textContent = "Mount core modules & seals";
