@@ -1,0 +1,477 @@
+"""Zero-dependency Model Context Protocol (MCP) stdio JSON-RPC 2.0 server for PhyRE."""
+
+from __future__ import annotations
+
+import json
+import sys
+from typing import Any, TextIO
+
+from . import __version__
+from .analysis import (
+    analyze_bom_economics,
+    analyze_patent_fto,
+    analyze_red_team_chestertons_fence,
+    calculate_idiot_index,
+    run_full_analysis,
+)
+from .generators import compile_project_artifacts
+from .models import (
+    BOMItem,
+    EvidenceClaim,
+    FirstPrinciplesProposal,
+    PatentRecord,
+    ProductTeardown,
+    RawMaterialItem,
+    RedTeamAudit,
+)
+from .osint import build_osint_plan, lookup_fcc_id, lookup_patents_live
+from .pipeline import evaluate_stage_gates, init_workspace, load_project, save_project
+from .prompts import STAGE_PROMPTS, get_prompt_text
+
+PROTOCOL_VERSION = "2024-11-05"
+
+TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "phyre_init_project",
+        "description": "Initialize a new 7-stage OSINT Physical Reverse Engineering & Category Synthesis project workspace.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "category": {"type": "string", "description": "Product category (e.g., 'countertop RO water purifier')"},
+                "directory": {"type": "string", "description": "Workspace directory path for project.json"},
+                "anchor_product": {"type": "string", "description": "Optional flagship product to anchor the deep OSINT teardown"},
+                "target_product_name": {"type": "string", "description": "Clean-room synthesized product name (e.g., 'OpenRO-1')"},
+                "target_retail_usd": {"type": "number", "description": "Target retail price in USD"},
+            },
+            "required": ["category", "directory"],
+        },
+    },
+    {
+        "name": "phyre_project_status",
+        "description": "Inspect 7-stage completion, verified/inferred/unknown evidence coverage, and mandatory FTO + Chesterton's Fence gates.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string", "description": "Path to project directory or project.json"},
+            },
+            "required": ["project_path"],
+        },
+    },
+    {
+        "name": "phyre_generate_osint_plan",
+        "description": "Generate targeted zero-hardware OSINT search queries and URLs (patents, litigation, FCC internal photos, NSF/UL, OEM customs, Reddit failure mining).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "category": {"type": "string"},
+                "anchor_product": {"type": "string"},
+                "brand": {"type": "string"},
+            },
+            "required": ["category"],
+        },
+    },
+    {
+        "name": "phyre_lookup_patents",
+        "description": "Query public USPTO PatentsView API for patents matching a product/mechanism, with Google Patents and Espacenet fallback links.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string"},
+                "limit": {"type": "integer", "default": 10},
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "phyre_lookup_fcc",
+        "description": "Generate direct FCC ID / OET internal PCB photo lookup links and check availability.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fcc_id": {"type": "string", "description": "Known FCC ID (e.g., '2ABCD-MODEL')"},
+                "search_term": {"type": "string", "description": "Product name/model when FCC ID is unknown"},
+            },
+        },
+    },
+    {
+        "name": "phyre_record_product",
+        "description": "Add or update an evidence-backed OSINT teardown for a benchmark product in Stage 1.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "name": {"type": "string"},
+                "brand": {"type": "string"},
+                "model": {"type": "string"},
+                "is_anchor": {"type": "boolean"},
+                "retail_price_usd": {"type": "number"},
+                "annual_consumable_usd": {"type": "number"},
+                "oem_manufacturers": {"type": "array", "items": {"type": "string"}},
+                "certifications": {"type": "array", "items": {"type": "string"}},
+                "specs": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "attribute": {"type": "string"},
+                            "value": {"type": "string"},
+                            "confidence": {"type": "string", "enum": ["VERIFIED", "INFERRED", "UNKNOWN"]},
+                            "source": {"type": "string"},
+                        },
+                        "required": ["attribute", "value"],
+                    },
+                },
+                "unknowns": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["project_path", "name", "brand"],
+        },
+    },
+    {
+        "name": "phyre_record_patent",
+        "description": "Record a patent with Claim 1 elements and design-around strategy in Stage 2, then evaluate All-Elements FTO status.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "patent_number": {"type": "string"},
+                "assignee": {"type": "string"},
+                "title": {"type": "string"},
+                "claim_elements": {"type": "array", "items": {"type": "string"}},
+                "actively_litigated": {"type": "boolean"},
+                "litigation_notes": {"type": "string"},
+                "fto_risk": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW", "EXPIRED_OR_PUBLIC"]},
+                "design_around": {"type": "string"},
+                "eliminated_elements": {"type": "array", "items": {"type": "string"}},
+            },
+            "required": ["project_path", "patent_number", "assignee", "title"],
+        },
+    },
+    {
+        "name": "phyre_calculate_idiot_index",
+        "description": "Compute Hardware & Consumable Idiot Index (Market Retail / Raw Material Cost Floor) for Stage 3 First-Principles auditing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "market_retail_usd": {"type": "number"},
+                "raw_materials": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "material": {"type": "string"},
+                            "mass_kg": {"type": "number"},
+                            "unit_cost_usd_per_kg": {"type": "number"},
+                        },
+                        "required": ["material", "mass_kg", "unit_cost_usd_per_kg"],
+                    },
+                },
+                "annual_consumable_retail_usd": {"type": "number"},
+                "annual_consumable_raw_usd": {"type": "number"},
+            },
+            "required": ["market_retail_usd", "raw_materials"],
+        },
+    },
+    {
+        "name": "phyre_record_first_principles",
+        "description": "Add a Stage 3 assumption-breaking First-Principles engineering proposal (must subsequently pass Stage 4 Red-Team audit).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "incumbent_assumption": {"type": "string"},
+                "fundamental_physics": {"type": "string"},
+                "proposed_solution": {"type": "string"},
+                "expected_gain": {"type": "string"},
+            },
+            "required": ["project_path", "id", "title", "incumbent_assumption", "fundamental_physics", "proposed_solution"],
+        },
+    },
+    {
+        "name": "phyre_red_team_audit",
+        "description": "Record a Stage 4 Chesterton's Fence Red-Team Audit ('Why haven't funded incumbents built it this way?') classifying into BUSINESS_MODEL, PHYSICS_TRAP, BOM_ECONOMICS, or CERT_LIABILITY.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "proposal_id": {"type": "string"},
+                "proposal_title": {"type": "string"},
+                "why_incumbents_did_not_build_it": {"type": "string"},
+                "bucket": {"type": "string", "enum": ["BUSINESS_MODEL", "PHYSICS_TRAP", "BOM_ECONOMICS", "CERT_LIABILITY"]},
+                "verdict": {"type": "string", "enum": ["KEEP", "KEEP_HARDENED", "DEFER_V2", "REJECT"]},
+                "mitigation_or_action": {"type": "string"},
+            },
+            "required": ["project_path", "proposal_id", "proposal_title", "why_incumbents_did_not_build_it", "bucket", "verdict"],
+        },
+    },
+    {
+        "name": "phyre_analyze_project",
+        "description": "Run full quantitative analysis (Idiot Index, Patent FTO All-Elements Risk, Chesterton's Fence Gate, and BOM Should-Cost + Retail Multiplier check).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+            },
+            "required": ["project_path"],
+        },
+    },
+    {
+        "name": "phyre_compile_dossier",
+        "description": "Compile a 7-stage Physical RE project into DOSSIER.md (with Mermaid diagrams), bom_should_cost.csv, and a parametric cad_starter.py script.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "output_dir": {"type": "string", "description": "Optional output directory (defaults to project directory)"},
+            },
+            "required": ["project_path"],
+        },
+    },
+]
+
+
+def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    if name == "phyre_init_project":
+        pf, project = init_workspace(
+            category=args["category"],
+            directory=args["directory"],
+            anchor_product=args.get("anchor_product", ""),
+            target_product_name=args.get("target_product_name", ""),
+            target_retail_usd=float(args.get("target_retail_usd", 0.0)),
+        )
+        return {
+            "project_file": str(pf),
+            "project_name": project.project_name,
+            "osint_plan": build_osint_plan(project.category, project.anchor_product),
+        }
+
+    if name == "phyre_project_status":
+        project = load_project(args["project_path"])
+        return evaluate_stage_gates(project)
+
+    if name == "phyre_generate_osint_plan":
+        return build_osint_plan(
+            category=args["category"],
+            anchor_product=args.get("anchor_product", ""),
+            brand=args.get("brand", ""),
+        )
+
+    if name == "phyre_lookup_patents":
+        return lookup_patents_live(
+            query=args["query"],
+            limit=int(args.get("limit", 10)),
+        )
+
+    if name == "phyre_lookup_fcc":
+        return lookup_fcc_id(
+            fcc_id=args.get("fcc_id", ""),
+            search_term=args.get("search_term", ""),
+        )
+
+    if name == "phyre_record_product":
+        project = load_project(args["project_path"])
+        specs = [EvidenceClaim(**s) for s in args.get("specs", [])]
+        prod = ProductTeardown(
+            name=args["name"],
+            brand=args["brand"],
+            model=args.get("model", ""),
+            is_anchor=bool(args.get("is_anchor", False)),
+            retail_price_usd=float(args.get("retail_price_usd", 0.0)),
+            annual_consumable_usd=float(args.get("annual_consumable_usd", 0.0)),
+            oem_manufacturers=list(args.get("oem_manufacturers", [])),
+            certifications=list(args.get("certifications", [])),
+            specs=specs,
+            unknowns=list(args.get("unknowns", [])),
+        )
+        project.products = [p for p in project.products if p.name != prod.name]
+        project.products.append(prod)
+        save_project(project, args["project_path"])
+        return {"recorded": prod.name, "total_products": len(project.products)}
+
+    if name == "phyre_record_patent":
+        project = load_project(args["project_path"])
+        pt = PatentRecord(
+            patent_number=args["patent_number"],
+            assignee=args["assignee"],
+            title=args["title"],
+            claim_elements=list(args.get("claim_elements", [])),
+            actively_litigated=bool(args.get("actively_litigated", False)),
+            litigation_notes=args.get("litigation_notes", ""),
+            fto_risk=args.get("fto_risk", "MEDIUM"),
+            design_around=args.get("design_around", ""),
+            eliminated_elements=list(args.get("eliminated_elements", [])),
+        )
+        project.patents = [p for p in project.patents if p.patent_number != pt.patent_number]
+        project.patents.append(pt)
+        save_project(project, args["project_path"])
+        return analyze_patent_fto(project)
+
+    if name == "phyre_calculate_idiot_index":
+        raw_items = [RawMaterialItem(**m) for m in args.get("raw_materials", [])]
+        return calculate_idiot_index(
+            market_retail_usd=float(args["market_retail_usd"]),
+            raw_materials=raw_items,
+            annual_consumable_retail_usd=float(args.get("annual_consumable_retail_usd", 0.0)),
+            annual_consumable_raw_usd=float(args.get("annual_consumable_raw_usd", 0.0)),
+        )
+
+    if name == "phyre_record_first_principles":
+        project = load_project(args["project_path"])
+        fp = FirstPrinciplesProposal(
+            id=args["id"],
+            title=args["title"],
+            incumbent_assumption=args["incumbent_assumption"],
+            fundamental_physics=args["fundamental_physics"],
+            proposed_solution=args["proposed_solution"],
+            expected_gain=args.get("expected_gain", ""),
+        )
+        project.first_principles_proposals = [
+            x for x in project.first_principles_proposals if x.id != fp.id
+        ]
+        project.first_principles_proposals.append(fp)
+        save_project(project, args["project_path"])
+        return {
+            "recorded": fp.id,
+            "next_required_gate": "Run phyre_red_team_audit (Chesterton's Fence) for this proposal.",
+        }
+
+    if name == "phyre_red_team_audit":
+        project = load_project(args["project_path"])
+        audit = RedTeamAudit(
+            proposal_id=args["proposal_id"],
+            proposal_title=args["proposal_title"],
+            why_incumbents_did_not_build_it=args["why_incumbents_did_not_build_it"],
+            bucket=args["bucket"],
+            verdict=args["verdict"],
+            mitigation_or_action=args.get("mitigation_or_action", ""),
+        )
+        project.red_team_audits = [
+            x for x in project.red_team_audits if x.proposal_id != audit.proposal_id
+        ]
+        project.red_team_audits.append(audit)
+        save_project(project, args["project_path"])
+        return analyze_red_team_chestertons_fence(project)
+
+    if name == "phyre_analyze_project":
+        project = load_project(args["project_path"])
+        return run_full_analysis(project)
+
+    if name == "phyre_compile_dossier":
+        project = load_project(args["project_path"])
+        from pathlib import Path
+
+        out_dir = args.get("output_dir")
+        if not out_dir:
+            p = Path(args["project_path"])
+            out_dir = str(p if p.is_dir() else p.parent)
+        return compile_project_artifacts(project, out_dir)
+
+    raise KeyError(f"Unknown tool: {name}")
+
+
+def handle_jsonrpc_message(msg: dict[str, Any]) -> dict[str, Any] | None:
+    """Process one JSON-RPC 2.0 MCP message and return a response dict (or None for notifications)."""
+    method = msg.get("method")
+    msg_id = msg.get("id")
+    params = msg.get("params") or {}
+
+    # Notifications have no id and expect no reply
+    if msg_id is None:
+        return None
+
+    try:
+        if method == "initialize":
+            result = {
+                "protocolVersion": PROTOCOL_VERSION,
+                "capabilities": {
+                    "tools": {"listChanged": False},
+                    "prompts": {"listChanged": False},
+                },
+                "serverInfo": {"name": "phyre", "version": __version__},
+            }
+        elif method == "ping":
+            result = {}
+        elif method == "tools/list":
+            result = {"tools": TOOLS}
+        elif method == "tools/call":
+            tool_name = params.get("name", "")
+            tool_args = params.get("arguments") or {}
+            try:
+                output = dispatch_tool(tool_name, tool_args)
+                result = {
+                    "content": [{"type": "text", "text": json.dumps(output, indent=2)}],
+                    "isError": False,
+                }
+            except Exception as exc:  # noqa: BLE001
+                result = {
+                    "content": [{"type": "text", "text": f"Error running {tool_name}: {exc}"}],
+                    "isError": True,
+                }
+        elif method == "prompts/list":
+            result = {
+                "prompts": [
+                    {
+                        "name": p["name"],
+                        "description": p["description"],
+                        "arguments": p["arguments"],
+                    }
+                    for p in STAGE_PROMPTS.values()
+                ]
+            }
+        elif method == "prompts/get":
+            prompt_name = params.get("name", "")
+            prompt_args = params.get("arguments") or {}
+            text = get_prompt_text(prompt_name, prompt_args)
+            result = {
+                "description": STAGE_PROMPTS[prompt_name]["description"],
+                "messages": [{"role": "user", "content": {"type": "text", "text": text}}],
+            }
+        else:
+            return {
+                "jsonrpc": "2.0",
+                "id": msg_id,
+                "error": {"code": -32601, "message": f"Method not found: {method}"},
+            }
+
+        return {"jsonrpc": "2.0", "id": msg_id, "result": result}
+    except KeyError as exc:
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "error": {"code": -32602, "message": f"Invalid params: {exc}"},
+        }
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "error": {"code": -32603, "message": str(exc)},
+        }
+
+
+def run_stdio_server(
+    stdin: TextIO = sys.stdin,
+    stdout: TextIO = sys.stdout,
+) -> int:
+    """Run the newline-delimited JSON-RPC 2.0 MCP server loop over stdio."""
+    for raw_line in stdin:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError as exc:
+            err = {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32700, "message": f"Parse error: {exc}"},
+            }
+            stdout.write(json.dumps(err) + "\n")
+            stdout.flush()
+            continue
+
+        resp = handle_jsonrpc_message(msg)
+        if resp is not None:
+            stdout.write(json.dumps(resp) + "\n")
+            stdout.flush()
+    return 0

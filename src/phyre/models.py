@@ -1,0 +1,270 @@
+"""Typed data schemas for the 7-stage Physical Reverse Engineering pipeline."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any
+
+
+class Confidence(str, Enum):
+    VERIFIED = "VERIFIED"
+    INFERRED = "INFERRED"
+    UNKNOWN = "UNKNOWN"
+
+
+class RedTeamBucket(str, Enum):
+    BUSINESS_MODEL = "BUSINESS_MODEL"          # Razor-blade / incentive misalignment (real opportunity)
+    PHYSICS_TRAP = "PHYSICS_TRAP"              # Hidden physics / reliability / UX trap
+    BOM_ECONOMICS = "BOM_ECONOMICS"            # Retail-multiplier / supply-chain margin constraint
+    CERT_LIABILITY = "CERT_LIABILITY"          # Regulatory / NSF / UL / liability barrier
+
+
+class RedTeamVerdict(str, Enum):
+    KEEP = "KEEP"                              # Clear win; adopt directly
+    KEEP_HARDENED = "KEEP_HARDENED"            # Keep only with engineering mitigation
+    DEFER_V2 = "DEFER_V2"                      # Valid later, too risky/costly for v1
+    REJECT = "REJECT"                          # Incumbents were right; drop this idea
+
+
+class FTORisk(str, Enum):
+    CRITICAL = "CRITICAL"
+    HIGH = "HIGH"
+    MEDIUM = "MEDIUM"
+    LOW = "LOW"
+    EXPIRED_OR_PUBLIC = "EXPIRED_OR_PUBLIC"
+
+
+@dataclass
+class EvidenceClaim:
+    attribute: str
+    value: str
+    confidence: str = Confidence.INFERRED.value
+    source: str = ""
+    notes: str = ""
+
+
+@dataclass
+class FailureMode:
+    title: str
+    severity: str  # CRITICAL | HIGH | MEDIUM | LOW
+    affected_products: list[str] = field(default_factory=list)
+    root_cause: str = ""
+    source_signal: str = ""
+    clean_room_fix: str = ""
+
+
+@dataclass
+class ProductTeardown:
+    name: str
+    brand: str
+    model: str = ""
+    is_anchor: bool = False
+    retail_price_usd: float = 0.0
+    annual_consumable_usd: float = 0.0
+    oem_manufacturers: list[str] = field(default_factory=list)
+    certifications: list[str] = field(default_factory=list)
+    fcc_id: str = ""
+    specs: list[EvidenceClaim] = field(default_factory=list)
+    strengths: list[str] = field(default_factory=list)
+    weaknesses: list[str] = field(default_factory=list)
+    unknowns: list[str] = field(default_factory=list)
+
+
+@dataclass
+class PatentRecord:
+    patent_number: str
+    assignee: str
+    title: str
+    claim_elements: list[str] = field(default_factory=list)
+    actively_litigated: bool = False
+    litigation_notes: str = ""
+    fto_risk: str = FTORisk.MEDIUM.value
+    design_around: str = ""
+    eliminated_elements: list[str] = field(default_factory=list)
+
+
+@dataclass
+class SubsystemComparison:
+    subsystem: str
+    incumbent_notes: dict[str, str] = field(default_factory=dict)
+    winner_product: str = ""
+    synthesized_approach: str = ""
+
+
+@dataclass
+class RawMaterialItem:
+    material: str
+    mass_kg: float
+    unit_cost_usd_per_kg: float
+    notes: str = ""
+
+    @property
+    def raw_cost_usd(self) -> float:
+        return round(self.mass_kg * self.unit_cost_usd_per_kg, 2)
+
+
+@dataclass
+class FirstPrinciplesProposal:
+    id: str
+    title: str
+    incumbent_assumption: str
+    fundamental_physics: str
+    proposed_solution: str
+    expected_gain: str = ""
+
+
+@dataclass
+class RedTeamAudit:
+    """Stage 4: Chesterton's Fence — 'Why haven't funded incumbents built it this way?'"""
+
+    proposal_id: str
+    proposal_title: str
+    why_incumbents_did_not_build_it: str
+    bucket: str = RedTeamBucket.PHYSICS_TRAP.value
+    verdict: str = RedTeamVerdict.KEEP_HARDENED.value
+    mitigation_or_action: str = ""
+
+
+@dataclass
+class TradeoffDecision:
+    conflict: str
+    options_considered: list[str] = field(default_factory=list)
+    resolution: str = ""
+    rationale: str = ""
+
+
+@dataclass
+class BOMItem:
+    subsystem: str
+    item: str
+    specification: str
+    proto_qty: int = 1
+    proto_unit_usd: float = 0.0
+    mass_prod_1k_usd: float = 0.0
+    mass_prod_10k_usd: float = 0.0
+    sourcing_channel: str = ""
+    notes: str = ""
+
+    @property
+    def proto_total_usd(self) -> float:
+        return round(self.proto_qty * self.proto_unit_usd, 2)
+
+
+@dataclass
+class ValidationTest:
+    name: str
+    target_unknown: str
+    test_method: str
+    pass_criteria: str
+    estimated_cost_usd: float = 0.0
+
+
+@dataclass
+class EnclosureDimensions:
+    width_mm: float = 200.0
+    depth_mm: float = 350.0
+    height_mm: float = 360.0
+    wall_mm: float = 3.2
+    notes: str = ""
+
+
+@dataclass
+class PhysicalProject:
+    project_name: str
+    category: str
+    anchor_product: str = ""
+    target_product_name: str = ""
+    target_retail_usd: float = 0.0
+    created_at: str = field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+    # Stage 1: OSINT Deconstruction
+    products: list[ProductTeardown] = field(default_factory=list)
+    failure_modes: list[FailureMode] = field(default_factory=list)
+    # Stage 2: Subsystem Matrix & Patent FTO Fence Map
+    subsystems: list[SubsystemComparison] = field(default_factory=list)
+    patents: list[PatentRecord] = field(default_factory=list)
+    # Stage 3: First-Principles & Idiot-Index Audit
+    raw_materials: list[RawMaterialItem] = field(default_factory=list)
+    consumable_raw_cost_usd: float = 0.0
+    physics_limits: list[str] = field(default_factory=list)
+    first_principles_proposals: list[FirstPrinciplesProposal] = field(
+        default_factory=list
+    )
+    # Stage 4: Chesterton's Fence / Red-Team Audit
+    red_team_audits: list[RedTeamAudit] = field(default_factory=list)
+    # Stage 5: Clean-Room Synthesis & Trade-offs
+    tradeoffs: list[TradeoffDecision] = field(default_factory=list)
+    hydraulic_or_mechanical_mermaid: str = ""
+    electrical_mermaid: str = ""
+    firmware_state_machine: list[str] = field(default_factory=list)
+    # Stage 6: Hardware-as-Code (BOM + CAD)
+    bom: list[BOMItem] = field(default_factory=list)
+    enclosure: EnclosureDimensions = field(default_factory=EnclosureDimensions)
+    # Stage 7: Physical Validation Plan
+    validation_tests: list[ValidationTest] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "PhysicalProject":
+        products = []
+        for p in data.get("products", []):
+            p_copy = dict(p)
+            p_copy["specs"] = [
+                EvidenceClaim(**s) if isinstance(s, dict) else s
+                for s in p_copy.get("specs", [])
+            ]
+            products.append(ProductTeardown(**p_copy))
+
+        enc_data = data.get("enclosure")
+        enclosure = (
+            EnclosureDimensions(**enc_data)
+            if isinstance(enc_data, dict)
+            else EnclosureDimensions()
+        )
+
+        return cls(
+            project_name=data["project_name"],
+            category=data["category"],
+            anchor_product=data.get("anchor_product", ""),
+            target_product_name=data.get("target_product_name", ""),
+            target_retail_usd=float(data.get("target_retail_usd", 0.0)),
+            created_at=data.get(
+                "created_at", datetime.now(timezone.utc).isoformat()
+            ),
+            products=products,
+            failure_modes=[FailureMode(**f) for f in data.get("failure_modes", [])],
+            subsystems=[
+                SubsystemComparison(**s) for s in data.get("subsystems", [])
+            ],
+            patents=[PatentRecord(**pt) for pt in data.get("patents", [])],
+            raw_materials=[
+                RawMaterialItem(**rm) for rm in data.get("raw_materials", [])
+            ],
+            consumable_raw_cost_usd=float(data.get("consumable_raw_cost_usd", 0.0)),
+            physics_limits=list(data.get("physics_limits", [])),
+            first_principles_proposals=[
+                FirstPrinciplesProposal(**fp)
+                for fp in data.get("first_principles_proposals", [])
+            ],
+            red_team_audits=[
+                RedTeamAudit(**rt) for rt in data.get("red_team_audits", [])
+            ],
+            tradeoffs=[
+                TradeoffDecision(**tr) for tr in data.get("tradeoffs", [])
+            ],
+            hydraulic_or_mechanical_mermaid=data.get(
+                "hydraulic_or_mechanical_mermaid", ""
+            ),
+            electrical_mermaid=data.get("electrical_mermaid", ""),
+            firmware_state_machine=list(data.get("firmware_state_machine", [])),
+            bom=[BOMItem(**b) for b in data.get("bom", [])],
+            enclosure=enclosure,
+            validation_tests=[
+                ValidationTest(**vt) for vt in data.get("validation_tests", [])
+            ],
+        )

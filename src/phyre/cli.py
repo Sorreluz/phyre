@@ -1,0 +1,269 @@
+"""Command-line interface for PhyRE (PHYsical Reverse Engineering & Synthesis Engine)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Sequence
+
+from . import __version__
+from .analysis import run_full_analysis
+from .generators import compile_project_artifacts
+from .mcp_server import run_stdio_server
+from .osint import build_osint_plan, lookup_fcc_id, lookup_patents_live
+from .pipeline import evaluate_stage_gates, init_workspace, load_project
+from .prompts import STAGE_PROMPTS, get_prompt_text
+from .web_ui import export_dashboard_html, serve_dashboard
+
+
+def _print_json(data: object) -> None:
+    print(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    pf, project = init_workspace(
+        category=args.category,
+        directory=args.dir,
+        anchor_product=args.anchor or "",
+        target_product_name=args.name or "",
+        target_retail_usd=args.target_retail,
+    )
+    print(f"Initialized PhyRE 7-stage workspace: {pf}")
+    print(f"  Category:       {project.category}")
+    print(f"  Anchor product: {project.anchor_product or '(category-wide)'}")
+    print(f"  Target spec:    {project.target_product_name}")
+    print(f"\nNext: run `phyre plan \"{project.category}\" --anchor \"{project.anchor_product}\"` or connect via `phyre mcp`.")
+    return 0
+
+
+def _cmd_status(args: argparse.Namespace) -> int:
+    project = load_project(args.project_path)
+    gates = evaluate_stage_gates(project)
+    if args.json:
+        _print_json(gates)
+        return 0
+
+    print(f"PhyRE Project: {gates['target_product']} ({gates['category']})")
+    print(f"Progress: {gates['stages_completed']}/{gates['stages_total']} stages complete\n")
+    for s in gates["stages"]:
+        mark = "[OK]  " if s["complete"] else "[TODO]"
+        print(f"  {mark} Stage {s['stage']}: {s['name']} — {s['summary']}")
+
+    ev = gates["evidence"]
+    print(
+        f"\nEvidence: {ev['verified_claims']} VERIFIED | {ev['inferred_claims']} INFERRED | "
+        f"{ev['explicit_physical_unknowns']} explicit physical unknowns logged"
+    )
+    if gates["warnings"]:
+        print("\nGate Warnings:")
+        for w in gates["warnings"]:
+            print(f"  ! {w}")
+    return 0
+
+
+def _cmd_plan(args: argparse.Namespace) -> int:
+    plan = build_osint_plan(args.category, args.anchor or "", args.brand or "")
+    if args.json:
+        _print_json(plan)
+        return 0
+
+    print(f"Zero-Hardware OSINT Investigation Plan: {plan['category']}")
+    if plan["anchor_product"]:
+        print(f"Anchor Product: {plan['anchor_product']}")
+    print()
+    for t in plan["tracks"]:
+        print(f"== {t['track']} ==")
+        print(f"  Goal: {t['goal']}")
+        for q in t["queries"]:
+            print(f"  Query: {q}")
+        for u in t["urls"]:
+            print(f"  URL:   {u}")
+        print()
+    return 0
+
+
+def _cmd_osint(args: argparse.Namespace) -> int:
+    if args.osint_cmd == "patents":
+        _print_json(lookup_patents_live(args.query, limit=args.limit))
+        return 0
+    if args.osint_cmd == "fcc":
+        _print_json(lookup_fcc_id(fcc_id=args.id or "", search_term=args.query or ""))
+        return 0
+    return 1
+
+
+def _cmd_analyze(args: argparse.Namespace) -> int:
+    project = load_project(args.project_path)
+    report = run_full_analysis(project)
+    if args.json:
+        _print_json(report)
+        return 0
+
+    ii = report["idiot_index"]
+    fto = report["patent_fto"]
+    rt = report["chestertons_fence_red_team"]
+    bom = report["bom_economics"]
+
+    print(f"=== PhyRE Engineering Analysis: {report['target_product']} ===\n")
+    print("[1] First-Principles Idiot Index")
+    print(f"    Hardware Raw Floor: ${ii['hardware_raw_material_floor_usd']:.2f} vs Retail ${ii['hardware_market_retail_usd']:.2f} -> {ii['hardware_idiot_index']}x")
+    print(f"    {ii['hardware_interpretation']}")
+    if ii["consumable_idiot_index"] is not None:
+        print(f"    Consumable Floor:   ${ii['consumable_raw_material_floor_usd']:.2f} vs ${ii['consumable_annual_retail_usd']:.2f}/yr -> {ii['consumable_idiot_index']}x")
+        print(f"    {ii['consumable_note']}")
+
+    print("\n[2] Patent FTO All-Elements Fence Check")
+    print(f"    Patents logged: {fto['total_patents']} | Actively litigated: {fto['litigated_patents'] or 'None'} | Blockers: {fto['blockers'] or 'None'}")
+
+    print("\n[3] Chesterton's Fence / Red-Team Gate")
+    gate_label = "PASSED" if rt["gate_passed"] else "INCOMPLETE"
+    print(f"    Gate: {gate_label} ({rt['audits_completed']}/{rt['proposals_total']} first-principles proposals audited)")
+    print(f"    Verdicts: {rt['verdict_breakdown']}")
+    print(f"    Buckets:  {rt['bucket_breakdown']}")
+
+    print("\n[4] BOM Should-Cost & Retail Channel Viability")
+    print(f"    1-Unit Proto: ${bom['prototype_1_unit_usd']:.2f} | 1k Mass: ${bom['mass_prod_1k_unit_usd']:.2f} | 10k Mass: ${bom['mass_prod_10k_unit_usd']:.2f}")
+    print(f"    Target Retail: ${bom['target_retail_usd']:.2f} | Margin @1k: {bom['gross_margin_1k_pct']}% | Margin @10k: {bom['gross_margin_10k_pct']}%")
+    print(f"    Verdict: {bom['channel_verdict']}")
+    return 0
+
+
+def _cmd_compile(args: argparse.Namespace) -> int:
+    project = load_project(args.project_path)
+    p = Path(args.project_path)
+    out_dir = args.out or str(p if p.is_dir() else p.parent)
+    files = compile_project_artifacts(project, out_dir)
+    print("Compiled PhyRE Hardware-as-Code artifacts:")
+    for k, v in files.items():
+        print(f"  {k}: {v}")
+    return 0
+
+
+def _cmd_prompt(args: argparse.Namespace) -> int:
+    if args.name == "list":
+        for k, v in STAGE_PROMPTS.items():
+            print(f"{k}: {v['description']}")
+        return 0
+    text = get_prompt_text(
+        args.name,
+        {
+            "category": args.category or "physical product",
+            "anchor_product": args.anchor or "N/A",
+            "proposal": args.proposal or "N/A",
+        },
+    )
+    print(text)
+    return 0
+
+
+def _cmd_setup_agent(args: argparse.Namespace) -> int:
+    repo_src = str((Path(__file__).resolve().parents[1]))
+    config = {
+        "mcpServers": {
+            "phyre": {
+                "command": sys.executable,
+                "args": ["-m", "phyre", "mcp"],
+                "env": {"PYTHONPATH": repo_src},
+            }
+        }
+    }
+    print(f"# Add this MCP server entry to your {args.client} MCP configuration:\n")
+    _print_json(config)
+    return 0
+
+
+def _cmd_ui(args: argparse.Namespace) -> int:
+    if args.export_html:
+        project = load_project(args.project_path)
+        out = export_dashboard_html(project, args.export_html)
+        print(f"Exported self-contained PhyRE Web Studio dashboard: {out}")
+        return 0
+    serve_dashboard(
+        project_path=args.project_path,
+        host=args.host,
+        port=args.port,
+        open_browser=not args.no_browser,
+    )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="phyre",
+        description="PhyRE: Open-Source 7-Stage OSINT Physical Reverse Engineering & Synthesis Engine",
+    )
+    parser.add_argument("--version", action="version", version=f"phyre {__version__}")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_init = sub.add_parser("init", help="Initialize a new 7-stage Physical RE project workspace")
+    p_init.add_argument("category", help="Product category (e.g., 'countertop RO water purifier')")
+    p_init.add_argument("--dir", required=True, help="Output workspace directory")
+    p_init.add_argument("--anchor", default="", help="Optional anchor product name")
+    p_init.add_argument("--name", default="", help="Clean-room target product name")
+    p_init.add_argument("--target-retail", type=float, default=0.0, help="Target retail price (USD)")
+    p_init.set_defaults(func=_cmd_init)
+
+    p_status = sub.add_parser("status", help="Inspect 7-stage progress and mandatory FTO / Red-Team gates")
+    p_status.add_argument("project_path", help="Path to project directory or project.json")
+    p_status.add_argument("--json", action="store_true", help="Emit JSON output")
+    p_status.set_defaults(func=_cmd_status)
+
+    p_plan = sub.add_parser("plan", help="Generate zero-hardware OSINT search queries and public URLs")
+    p_plan.add_argument("category", help="Product category")
+    p_plan.add_argument("--anchor", default="", help="Anchor product")
+    p_plan.add_argument("--brand", default="", help="Brand/assignee hint")
+    p_plan.add_argument("--json", action="store_true")
+    p_plan.set_defaults(func=_cmd_plan)
+
+    p_osint = sub.add_parser("osint", help="Run live public OSINT lookups (patents, FCC ID)")
+    osint_sub = p_osint.add_subparsers(dest="osint_cmd", required=True)
+    p_pat = osint_sub.add_parser("patents", help="Lookup public patents")
+    p_pat.add_argument("query", help="Patent search query")
+    p_pat.add_argument("--limit", type=int, default=10)
+    p_pat.set_defaults(func=_cmd_osint)
+    p_fcc = osint_sub.add_parser("fcc", help="Lookup FCC ID internal PCB photos")
+    p_fcc.add_argument("--id", default="", help="Known FCC ID")
+    p_fcc.add_argument("--query", default="", help="Product name search")
+    p_fcc.set_defaults(func=_cmd_osint)
+
+    p_an = sub.add_parser("analyze", help="Run Idiot Index, Patent FTO, Chesterton's Fence, and BOM Economics")
+    p_an.add_argument("project_path", help="Path to project directory or project.json")
+    p_an.add_argument("--json", action="store_true")
+    p_an.set_defaults(func=_cmd_analyze)
+
+    p_comp = sub.add_parser("compile", help="Compile project.json into DOSSIER.md, BOM CSV, and CadQuery CAD starter")
+    p_comp.add_argument("project_path", help="Path to project directory or project.json")
+    p_comp.add_argument("--out", default="", help="Optional output directory")
+    p_comp.set_defaults(func=_cmd_compile)
+
+    p_pr = sub.add_parser("prompt", help="Print a structured stage prompt (use 'list' to see all)")
+    p_pr.add_argument("name", help="Prompt name or 'list'")
+    p_pr.add_argument("--category", default="")
+    p_pr.add_argument("--anchor", default="")
+    p_pr.add_argument("--proposal", default="")
+    p_pr.set_defaults(func=_cmd_prompt)
+
+    p_setup = sub.add_parser("setup-agent", help="Print MCP config JSON for Antigravity, Claude Code, Cursor, or Codex")
+    p_setup.add_argument("--client", default="Antigravity / Claude Code / Cursor", help="Target AI coding client")
+    p_setup.set_defaults(func=_cmd_setup_agent)
+
+    p_ui = sub.add_parser("ui", help="Launch local Visual Web Studio or export a self-contained HTML dashboard")
+    p_ui.add_argument("project_path", help="Path to project directory or project.json")
+    p_ui.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_ui.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    p_ui.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
+    p_ui.add_argument("--export-html", default="", help="Export standalone static HTML file instead of serving")
+    p_ui.set_defaults(func=_cmd_ui)
+
+    p_mcp = sub.add_parser("mcp", help="Start the stdio JSON-RPC 2.0 MCP server")
+    p_mcp.set_defaults(func=lambda _args: run_stdio_server())
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    return int(args.func(args))

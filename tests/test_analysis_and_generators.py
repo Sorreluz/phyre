@@ -1,0 +1,89 @@
+"""Unit tests for Idiot Index, Patent FTO, Red-Team analysis, BOM rollups, and generators."""
+
+from __future__ import annotations
+
+import ast
+import csv
+import io
+import tempfile
+import unittest
+from pathlib import Path
+
+from phyre.analysis import (
+    analyze_bom_economics,
+    calculate_idiot_index,
+    run_full_analysis,
+)
+from phyre.generators import (
+    compile_project_artifacts,
+    render_bom_csv,
+    render_cad_starter_script,
+    render_dossier_markdown,
+)
+from phyre.models import BOMItem, RawMaterialItem
+from phyre.pipeline import load_project
+
+
+class TestAnalysisAndGenerators(unittest.TestCase):
+    def test_idiot_index_calculation(self) -> None:
+        materials = [
+            RawMaterialItem(material="ABS", mass_kg=2.0, unit_cost_usd_per_kg=2.5),
+            RawMaterialItem(material="Copper/Steel", mass_kg=1.0, unit_cost_usd_per_kg=10.0),
+        ]
+        res = calculate_idiot_index(
+            market_retail_usd=300.0,
+            raw_materials=materials,
+            annual_consumable_retail_usd=160.0,
+            annual_consumable_raw_usd=4.0,
+        )
+        self.assertEqual(res["hardware_raw_material_floor_usd"], 15.0)
+        self.assertEqual(res["hardware_idiot_index"], 20.0)
+        self.assertEqual(res["consumable_idiot_index"], 40.0)
+        self.assertIn("Razor-and-blade", res["consumable_note"])
+
+    def test_bom_economics_rollup(self) -> None:
+        bom = [
+            BOMItem("Hydraulics", "Pump", "24V BLDC", proto_qty=1, proto_unit_usd=50.0, mass_prod_1k_usd=15.0, mass_prod_10k_usd=11.0),
+            BOMItem("Sensors", "TDS Probe", "316L AC", proto_qty=3, proto_unit_usd=8.0, mass_prod_1k_usd=3.6, mass_prod_10k_usd=2.7),
+        ]
+        econ = analyze_bom_economics(bom, target_retail_usd=120.0)
+        self.assertEqual(econ["prototype_1_unit_usd"], 74.0)
+        self.assertEqual(econ["mass_prod_1k_unit_usd"], 18.6)
+        self.assertEqual(econ["mass_prod_10k_unit_usd"], 13.7)
+        self.assertGreater(econ["gross_margin_1k_pct"], 80.0)
+
+    def test_showcase_full_analysis_and_compilation(self) -> None:
+        showcase = Path(__file__).resolve().parents[1] / "examples" / "countertop-ro-synthesis"
+        proj = load_project(showcase)
+
+        report = run_full_analysis(proj)
+        self.assertGreater(report["idiot_index"]["hardware_idiot_index"], 15.0)
+        self.assertGreater(report["idiot_index"]["consumable_idiot_index"], 35.0)
+        self.assertEqual(report["patent_fto"]["blockers"], [])
+        self.assertIn("US10532941B2", report["patent_fto"]["litigated_patents"])
+        self.assertTrue(report["chestertons_fence_red_team"]["gate_passed"])
+        self.assertEqual(report["chestertons_fence_red_team"]["verdict_breakdown"]["REJECT"], 1)
+
+        # Verify Markdown, CSV, and valid Python AST for CadQuery starter
+        md = render_dossier_markdown(proj)
+        self.assertIn("Stage 4: Chesterton's Fence / Red-Team Audit", md)
+        self.assertIn("US10532941B2", md)
+        self.assertIn("```mermaid", md)
+
+        csv_text = render_bom_csv(proj)
+        rows = list(csv.DictReader(io.StringIO(csv_text)))
+        self.assertEqual(rows[-1]["Subsystem"], "TOTAL")
+        self.assertEqual(float(rows[-1]["Proto_Total_USD"]), 560.0)
+        self.assertEqual(float(rows[-1]["MassProd_1k_USD"]), 105.5)
+
+        cad_src = render_cad_starter_script(proj)
+        ast.parse(cad_src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            artifacts = compile_project_artifacts(proj, tmp)
+            for path_str in artifacts.values():
+                self.assertTrue(Path(path_str).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
