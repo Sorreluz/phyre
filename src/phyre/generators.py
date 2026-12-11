@@ -343,8 +343,8 @@ def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
     for b in project.bom:
         sub = b.subsystem.lower()
         text = f"{b.item} {b.specification}".lower()
-        if sub in ("mechanical", "packaging", "vessel", "filtration") and not any(
-            k in text for k in ("sensor", "led", "uv", "motor", "fan", "pump", "valve")
+        if sub in ("mechanical", "packaging", "vessel", "filtration", "fluidics", "plumbing") and not any(
+            k in text for k in ("sensor", "led", "uv", "motor", "fan", "pump", "valve", "solenoid", "heater", "switch")
         ):
             continue
         if any(k in text for k in ("adapter", "power supply", "psu")):

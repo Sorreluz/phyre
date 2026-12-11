@@ -1513,7 +1513,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         qty: "1×",
         name: "Top Plate",
         dim: `${enc.width_mm} × ${enc.depth_mm} mm`,
-        note: fanCount >= 2 ? `${fanCount} circular openings (${fanDia} mm)` : "Top exhaust & control bezel",
+        note: fanCount >= 2 ? `${fanCount} circular openings (${fanDia} mm)` : (isWaterProduct ? "Closed top cover & control bezel" : "Top cover & control bezel"),
         svg: fanCount >= 2
           ? `<svg viewBox="0 0 120 64" width="100%" height="58"><rect x="10" y="6" width="100" height="52" rx="3" fill="#fafaf9" stroke="#18181b" stroke-width="1.4"/>${
               Array.from({ length: Math.min(fanCount, 6) }).map((_, i) => {
