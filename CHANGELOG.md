@@ -2,6 +2,16 @@
 
 All notable changes to PhyRE are documented in this file.
 
+## [0.4.0] - 2026-12-11
+### Added
+- `build_goal` modes (`personal`, `small_batch`, `mass_production`) and optional `design_language` across models, CLI (`--goal`, `--design`), MCP tools, quantitative analysis, and the web build manual.
+- Solid directional-lit interactive 3D industrial-design viewer (`Studio 3D`, `Exploded 3D`, `X-Ray`, and `Illustrated`) in `web_ui.py` with zero third-party dependencies.
+- Automatic discovery and display of agent-generated studio concept and exploded renders (`renders/concept_render.*`, `renders/exploded_render.*`) and STL meshes inside local workspaces.
+
+### Changed
+- Redesigned `phyre ui` as a visual, IKEA-style **Build Manual** for the human (visual part icons, tools strip, shaded 3D + four-column pictorial cut sheet, mechanical placement illustration, visual wiring diagram, three-panel power-on storyboard, and interactive desk check cards), moving audit tables and scale economics into a clean secondary **Engineering Proof** tab.
+- Moved end-to-end autonomous build preparation into the installed Agent Skill (`.agents/skills/phyre/SKILL.md`), keeping the human web manual free of workflow trigger buttons and agent prompt text.
+
 ## [0.3.0] - 2026-12-11
 ### Added
 - Automated physical sanity checker (`src/phyre/physics.py`) verifying component geometry fit inside enclosures, parallel fan-array footprint fit, realistic loaded airflow derating, power-supply presence, and estimated landed 1,000-unit manufacturing cost.
