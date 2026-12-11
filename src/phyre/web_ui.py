@@ -1140,8 +1140,8 @@ def render_dashboard_html(project: PhysicalProject) -> str:
 
     // Step 3: Visual IKEA-style SVG wiring diagram + table
     const wRows = BF.wiring_rows || [];
-    const powerItems = wRows.filter((r) => /power|adapter/i.test(r.component + " " + r.power_rail) && /input/i.test(r.power_rail));
-    const ctrlItems = wRows.filter((r) => /controller|microcontroller|esp32|board/i.test(r.component + " " + r.signal_interface));
+    const powerItems = wRows.filter((r) => /input/i.test(r.power_rail) || /power|adapter|psu/i.test(r.component));
+    const ctrlItems = wRows.filter((r) => !powerItems.includes(r) && /controller|microcontroller|esp32|board|pcba/i.test(r.component + " " + r.signal_interface));
     const loadItems = wRows.filter((r) => !powerItems.includes(r) && !ctrlItems.includes(r));
     const rightCount = Math.max(loadItems.length, 1);
     const svgH = Math.max(190, rightCount * 58 + 36);
@@ -1149,7 +1149,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     const rightBoxes = loadItems.map((it, idx) => {{
       const y = 22 + idx * 56;
       const isActuator = /fan|pump|valve|motor|uv/i.test(it.component);
-      const label = esc(it.component.length > 34 ? it.component.slice(0, 33) + "…" : it.component);
+      const label = esc(it.component.length > 32 ? it.component.slice(0, 31) + "…" : it.component);
       const sub = esc(it.power_rail);
       return `
         <line x1="470" y1="${{midY}}" x2="548" y2="${{y + 22}}" stroke="#18181b" stroke-width="1.4" ${{isActuator ? "" : 'stroke-dasharray="4 3"'}} />
@@ -1159,8 +1159,9 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       `;
     }}).join("");
 
-    const pwrLabel = esc((powerItems[0]?.component || "External Direct-Current Power Supply").slice(0, 30));
-    const ctrlLabel = esc((ctrlItems[0]?.component || "Main Controller Board").slice(0, 30));
+    const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+    const pwrLabel = esc(clip(powerItems[0]?.component || "External Power Supply", 26));
+    const ctrlLabel = esc(clip(ctrlItems[0]?.component || "Main Controller Board", 24));
     document.getElementById("wiring-svg-container").innerHTML = `
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 ${{svgH}}" width="100%" style="max-width:840px;display:block;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif;">
         <rect x="16" y="${{midY - 30}}" width="195" height="60" rx="8" fill="#ffffff" stroke="#18181b" stroke-width="1.5"/>
