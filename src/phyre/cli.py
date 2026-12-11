@@ -65,12 +65,12 @@ def _cmd_status(args: argparse.Namespace) -> int:
 
 
 def _cmd_plan(args: argparse.Namespace) -> int:
-    plan = build_osint_plan(args.category, args.anchor or "", args.brand or "")
+    plan = build_osint_plan(args.category, args.anchor or "", args.brand or "", args.domain or "")
     if args.json:
         _print_json(plan)
         return 0
 
-    print(f"Zero-Hardware OSINT Investigation Plan: {plan['category']}")
+    print(f"Zero-Hardware OSINT Investigation Plan: {plan['category']} (domain: {plan['domain']})")
     if plan["anchor_product"]:
         print(f"Anchor Product: {plan['anchor_product']}")
     print()
@@ -191,7 +191,7 @@ def _cmd_ui(args: argparse.Namespace) -> int:
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
-    report = run_compliance_check(args.target)
+    report = run_compliance_check(args.target, strict=args.strict)
     if args.json:
         _print_json(report)
         return 0 if report["passed"] else 1
@@ -236,6 +236,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_plan.add_argument("category", help="Product category")
     p_plan.add_argument("--anchor", default="", help="Anchor product")
     p_plan.add_argument("--brand", default="", help="Brand/assignee hint")
+    p_plan.add_argument("--domain", default="", choices=["", "water", "air", "thermal", "electronics", "general"], help="Optional domain query profile")
     p_plan.add_argument("--json", action="store_true")
     p_plan.set_defaults(func=_cmd_plan)
 
@@ -281,6 +282,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_chk = sub.add_parser("check", help="Run automated clean-room, provenance, FTO, and Red-Team compliance checks")
     p_chk.add_argument("target", nargs="?", default=".", help="Repository or project directory (default: .)")
+    p_chk.add_argument("--strict", action="store_true", help="Fail if any discovered project.json has incomplete stages")
     p_chk.add_argument("--json", action="store_true", help="Emit JSON output")
     p_chk.set_defaults(func=_cmd_check)
 

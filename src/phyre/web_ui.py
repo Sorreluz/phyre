@@ -12,7 +12,7 @@ from typing import Any
 
 from .analysis import run_full_analysis
 from .models import PhysicalProject
-from .pipeline import evaluate_stage_gates, load_project
+from .pipeline import PROJECT_FILENAME, evaluate_stage_gates, load_project
 
 
 def render_dashboard_html(project: PhysicalProject) -> str:
@@ -750,27 +750,104 @@ def export_dashboard_html(project: PhysicalProject, output_path: str | Path) -> 
     return out
 
 
+def discover_projects(root: str | Path) -> list[Path]:
+    """Find project.json files under root (returns single-element list if root is a project)."""
+    p = Path(root).resolve()
+    if p.is_file() and p.name == PROJECT_FILENAME:
+        return [p]
+    if (p / PROJECT_FILENAME).exists():
+        return [p / PROJECT_FILENAME]
+    return sorted(p.rglob(PROJECT_FILENAME))
+
+
+def render_library_index_html(project_files: list[Path]) -> str:
+    """Render a minimalist multi-project index page for a directory of PhyRE workspaces."""
+    cards: list[str] = []
+    for pf in project_files:
+        proj = load_project(pf)
+        gates = evaluate_stage_gates(proj)
+        analysis = run_full_analysis(proj)
+        bom = analysis["bom_economics"]
+        ii = analysis["idiot_index"]
+        cards.append(
+            f'<a class="card" href="/project/{html.escape(proj.project_name)}">'
+            f'<div class="meta">{html.escape(proj.category)} · {gates["stages_completed"]}/{gates["stages_total"]} stages</div>'
+            f'<h2>{html.escape(proj.target_product_name or proj.project_name)}</h2>'
+            f'<div class="nums">1k BOM: ${bom["mass_prod_1k_unit_usd"]:.0f}'
+            f' · Raw ratio: {ii["hardware_idiot_index"] or "—"}x</div>'
+            f"</a>"
+        )
+
+    body_cards = "\n".join(cards) if cards else "<p>No PhyRE project.json files found in this directory.</p>"
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhyRE — Workspace Library</title>
+  <style>
+    body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Inter",sans-serif; background:#fafaf9; color:#18181b; }}
+    main {{ max-width:900px; margin:0 auto; padding:56px 24px; }}
+    h1 {{ margin:0 0 8px; font-size:1.8rem; letter-spacing:-0.02em; }}
+    p.sub {{ margin:0 0 32px; color:#71717a; font-size:0.92rem; }}
+    .grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }}
+    .card {{ display:block; background:#fff; border:1px solid #e7e5e4; border-radius:10px; padding:20px; text-decoration:none; color:inherit; }}
+    .card:hover {{ border-color:#18181b; }}
+    .meta {{ font-size:0.74rem; text-transform:uppercase; letter-spacing:0.06em; color:#71717a; margin-bottom:6px; }}
+    h2 {{ margin:0 0 10px; font-size:1.18rem; }}
+    .nums {{ font-size:0.86rem; color:#52525b; }}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>PhyRE Workspaces</h1>
+    <p class="sub">{len(project_files)} local hardware synthesis project(s).</p>
+    <div class="grid">{body_cards}</div>
+  </main>
+</body>
+</html>
+"""
+
+
 def serve_dashboard(
     project_path: str | Path,
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = True,
 ) -> None:
-    """Serve live-reloading local Web Studio for a PhyRE project."""
-    target = Path(project_path)
+    """Serve live-reloading local Web Studio for a single PhyRE project or a directory of projects."""
+    target = Path(project_path).resolve()
 
     class Handler(BaseHTTPRequestHandler):
+        def _send(self, status: int, content_type: str, body: bytes) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def do_GET(self) -> None:  # noqa: N802
+            projects = discover_projects(target)
+            by_name = {load_project(pf).project_name: pf for pf in projects}
+
             if self.path in ("/", "/index.html"):
-                proj = load_project(target)
-                body = render_dashboard_html(proj).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            elif self.path == "/api/project":
-                proj = load_project(target)
+                if len(projects) == 1:
+                    body = render_dashboard_html(load_project(projects[0])).encode("utf-8")
+                else:
+                    body = render_library_index_html(projects).encode("utf-8")
+                self._send(200, "text/html; charset=utf-8", body)
+                return
+
+            if self.path.startswith("/project/"):
+                slug = self.path.split("/project/", 1)[1].strip("/")
+                pf = by_name.get(slug)
+                if pf:
+                    body = render_dashboard_html(load_project(pf)).encode("utf-8")
+                    self._send(200, "text/html; charset=utf-8", body)
+                    return
+
+            if self.path == "/api/project" and projects:
+                proj = load_project(projects[0])
                 body = json.dumps(
                     {
                         "project": proj.to_dict(),
@@ -778,21 +855,18 @@ def serve_dashboard(
                         "analysis": run_full_analysis(proj),
                     }
                 ).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            else:
-                self.send_response(404)
-                self.end_headers()
+                self._send(200, "application/json; charset=utf-8", body)
+                return
+
+            self.send_response(404)
+            self.end_headers()
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
     server = ThreadingHTTPServer((host, port), Handler)
     url = f"http://{host}:{port}/"
-    print(f"PhyRE Visual Web Studio running at {url} (Ctrl+C to stop)")
+    print(f"PhyRE Web Studio running at {url} (Ctrl+C to stop)")
     if open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:

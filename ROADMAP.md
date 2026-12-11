@@ -4,26 +4,24 @@
 - [x] 7-stage schema with `VERIFIED` / `INFERRED` / `UNKNOWN` evidence tagging
 - [x] All-Elements Patent FTO check and 4-bucket constraint audit gate
 - [x] Hardware and consumable Idiot Index and volume BOM margin model
-- [x] Zero-dependency CLI (`phyre`) and stdio JSON-RPC 2.0 MCP server (12 tools, 3 prompts)
-- [x] Static HTML technical brief generator and local server (`phyre ui`)
-- [x] Reference example: `OpenRO-1` countertop reverse osmosis synthesis
+- [x] Zero-dependency CLI (`phyre`), stdio MCP server, and clean-room compliance scanner (`phyre check`)
 
-## v0.2 — Public Data Connectors & Multi-Project Library
+## v0.2 — Domain Neutrality, Complete MCP Coverage & Multi-Project UI (Complete)
+- [x] Domain-aware OSINT planner (`water`, `air`, `thermal`, `electronics`, `general`)
+- [x] Full 18-tool MCP coverage across all 7 stages + compliance
+- [x] Multi-project local workspace index in `phyre ui`
+- [x] `--strict` stage-completion compliance mode and brand-free synthetic test suite
+
+## v0.3 — Live Public Data Connectors & Material Reference Tables
 - [ ] Live adapters for EPO Espacenet, iFixit API, FCC OET exhibit index, and component distributor pricing
-- [ ] Built-in commodity raw-material cost table (polymers, alloys, glass, battery cells, PCBs)
-- [ ] Additional reference examples across distinct engineering domains (thermal, aerodynamics, electromechanical, power electronics)
-- [ ] Multi-project index view in `phyre ui`
+- [ ] Built-in commodity raw-material cost reference table (polymers, alloys, glass, battery cells, PCBs)
+- [ ] Domain physics calculators (fluidics, aerodynamics, thermal transfer, battery energy budgets)
 
-## v0.3 — Physical Teardown Ingestion
-- [ ] Structured ingestion for measured dimensions, weights, tolerances, and bench test results
+## v0.4 — Physical Teardown Ingestion & Automated CAD/EDA Export
+- [ ] Structured ingestion for measured dimensions, tolerances, and bench validation logs
 - [ ] PCB component OCR workflow mapping IC markings to datasheets and power trees
-- [ ] Firmware analysis bridge (`binwalk` / `Ghidra`)
+- [ ] `KiCad` / `SKiDL` starter schematic export and domain `CadQuery` / `build123d` templates
 
-## v0.4 — Automated CAD & Schematic Synthesis
-- [ ] `KiCad` / `SKiDL` starter schematic export from Stage 5 electrical graphs
-- [ ] Parametric `CadQuery` / `build123d` subsystem library
-- [ ] Regulatory pre-compliance checklists (UL, CE, FCC Part 15, NSF/ANSI, RoHS)
-
-## v1.0 — Verified Open Hardware Library
-- [ ] Link empirical bench test logs directly to Stage 7 validation criteria
+## v1.0 — End-to-End Open Hardware Synthesis
+- [ ] Empirical bench test feedback loop updating Stage 5–6 specifications
 - [ ] Exportable RFQ and prototype ordering packages (PCBA, CNC/3D printing, off-the-shelf BOM)

@@ -1,4 +1,4 @@
-"""Quantitative engineering analyzers: Idiot Index, Patent FTO, Chesterton's Fence, and BOM Economics."""
+"""Quantitative engineering analyzers: Idiot Index, Patent FTO, constraint audits, and BOM economics."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ def calculate_idiot_index(
     annual_consumable_retail_usd: float = 0.0,
     annual_consumable_raw_usd: float = 0.0,
 ) -> dict[str, Any]:
-    """Compute the Elon/First-Principles 'Idiot Index' (Market Price / Raw Material Floor)."""
+    """Compute price-to-raw-material ratio (Idiot Index) for hardware and consumables."""
     raw_floor = round(sum(item.raw_cost_usd for item in raw_materials), 2)
     hardware_index = (
         round(market_retail_usd / raw_floor, 2) if raw_floor > 0 and market_retail_usd > 0 else None
@@ -34,22 +34,22 @@ def calculate_idiot_index(
     if hardware_index is not None:
         if hardware_index >= 12.0:
             interpretation = (
-                "HIGH opportunity (>12x): Heavy retail/brand/packaging markup or over-complex assembly."
+                "High ratio (>=12x): substantial spread between raw material floor and retail price."
             )
         elif hardware_index >= 6.0:
             interpretation = (
-                "MODERATE opportunity (6-12x): Typical consumer electromechanical margin structure."
+                "Moderate ratio (6-12x): typical electromechanical retail margin structure."
             )
         else:
             interpretation = (
-                "TIGHT commodity floor (<6x): Competing on price alone is hard; differentiate on performance/UX."
+                "Low ratio (<6x): narrow material spread; differentiation requires functional or efficiency gains."
             )
 
     consumable_note = ""
     if consumable_index is not None and consumable_index >= 15.0:
         consumable_note = (
-            f"Razor-and-blade alert: consumables carry a {consumable_index}x Idiot Index — "
-            "open-standard or drop-in bare media is a massive customer wedge."
+            f"Consumable ratio is {consumable_index}x over raw media cost; "
+            "open-standard or refillable media can reduce recurring user cost."
         )
 
     return {
@@ -111,14 +111,14 @@ def analyze_patent_fto(project: PhysicalProject) -> dict[str, Any]:
         "blockers": blockers,
         "assessments": assessments,
         "legal_disclaimer": (
-            "Engineering OSINT FTO screen only — not formal legal advice. "
-            "Have a registered patent attorney review final CAD/claims before commercial sale."
+            "Technical screening aid only; not legal advice. "
+            "Obtain formal patent counsel review before commercial manufacturing or sale."
         ),
     }
 
 
 def analyze_red_team_chestertons_fence(project: PhysicalProject) -> dict[str, Any]:
-    """Audit Stage 4 Chesterton's Fence coverage and classify outcomes across the 4 buckets."""
+    """Audit Stage 4 constraint coverage and classify outcomes across the 4 buckets."""
     audit_by_id = {a.proposal_id: a for a in project.red_team_audits}
     bucket_counts: dict[str, int] = {b.value: 0 for b in RedTeamBucket}
     verdict_counts: dict[str, int] = {v.value: 0 for v in RedTeamVerdict}
@@ -160,7 +160,7 @@ def analyze_bom_economics(
     bom: list[BOMItem],
     target_retail_usd: float = 0.0,
 ) -> dict[str, Any]:
-    """Compute BOM rollups across prototype, 1k, and 10k tiers plus DTC & retail viability."""
+    """Compute BOM rollups across prototype, 1k, and 10k tiers plus channel margin thresholds."""
     proto_total = round(sum(b.proto_total_usd for b in bom), 2)
     mass_1k_total = round(sum(b.mass_prod_1k_usd for b in bom), 2)
     mass_10k_total = round(
@@ -181,7 +181,6 @@ def analyze_bom_economics(
         est_10k = b.mass_prod_10k_usd if b.mass_prod_10k_usd > 0 else round(b.mass_prod_1k_usd * 0.78, 2)
         sub["mass_10k_usd"] = round(sub["mass_10k_usd"] + est_10k, 2)
 
-    # Standard hardware multipliers: ~3.0x-3.5x viable for DTC; ~4.5x-5.0x needed for retail wholesale
     dtc_viable_retail_1k = round(mass_1k_total * 3.2, 2)
     wholesale_viable_retail_1k = round(mass_1k_total * 4.5, 2)
     dtc_viable_retail_10k = round(mass_10k_total * 3.2, 2)
@@ -197,17 +196,17 @@ def analyze_bom_economics(
         else None
     )
 
-    channel_verdict = "Set target_retail_usd to check channel economics."
+    channel_verdict = "Set target_retail_usd to evaluate distribution margin thresholds."
     if target_retail_usd > 0 and mass_1k_total > 0:
         if target_retail_usd >= wholesale_viable_retail_1k:
-            channel_verdict = "Viable for BOTH DTC and traditional retail wholesale at 1k volume."
+            channel_verdict = "Meets both DTC (3.2x) and wholesale retail (4.5x) thresholds at 1k volume."
         elif target_retail_usd >= dtc_viable_retail_1k:
-            channel_verdict = "Viable for premium DTC at 1k volume; needs 10k volume for traditional retail."
+            channel_verdict = "Meets DTC threshold (3.2x) at 1k volume; requires 10k volume for wholesale retail."
         elif target_retail_usd >= dtc_viable_retail_10k:
-            channel_verdict = "Tight at 1k volume; viable for DTC once scaled to 10k units."
+            channel_verdict = "Below 3.2x threshold at 1k volume; meets DTC threshold at 10k volume."
         else:
             channel_verdict = (
-                f"WARNING: BOM too high for ${target_retail_usd:.0f} retail — raise target price or cut BOM."
+                f"Unit BOM exceeds 3.2x DTC threshold at ${target_retail_usd:.0f} retail; increase price or reduce BOM."
             )
 
     return {

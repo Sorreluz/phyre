@@ -1,14 +1,14 @@
 ## Summary
-<!-- What does this PR add or improve? -->
+<!-- Describe what this PR adds or improves -->
 
 ## Type of Change
-- [ ] New Product Category Showcase (`examples/`)
-- [ ] New OSINT Connector / Analyzer
-- [ ] Hardware-as-Code / Web UI / MCP improvement
+- [ ] Public OSINT Connector (`osint.py`)
+- [ ] Engineering Analyzer (`analysis.py`)
+- [ ] Exporter / UI / MCP (`generators.py`, `web_ui.py`, `mcp_server.py`)
 - [ ] Bug fix / Docs / Tests
 
 ## Verification Checklist
 - [ ] Core `src/phyre/` remains zero-dependency (Python 3.10+ stdlib)
-- [ ] `PYTHONPATH=src python3 -m unittest discover -s tests -v` passes
-- [ ] `PYTHONPATH=src python3 -m phyre check .` passes (no forbidden binary/PDF/CAD files; all `VERIFIED` claims cite public sources; FTO & Red-Team gates pass)
+- [ ] `PYTHONPATH=src python3 -m unittest discover -s tests -v` passes with synthetic, brand-free tests
+- [ ] `PYTHONPATH=src python3 -m phyre check . --strict` passes (no forbidden binaries/PDFs/CAD files)
 - [ ] Commits are signed off with `git commit -s` (DCO origin certification)

@@ -61,7 +61,10 @@ def scan_forbidden_files(root: str | Path) -> list[str]:
     return violations
 
 
-def check_project_provenance(project_path: str | Path) -> dict[str, Any]:
+def check_project_provenance(
+    project_path: str | Path,
+    strict: bool = False,
+) -> dict[str, Any]:
     """Verify clean-room provenance, source attribution, FTO design-arounds, and Red-Team gates."""
     project = load_project(project_path)
     gates = evaluate_stage_gates(project)
@@ -79,6 +82,11 @@ def check_project_provenance(project_path: str | Path) -> dict[str, Any]:
         )
     for w in gates["warnings"]:
         errors.append(w)
+    if strict and gates["stages_completed"] < gates["stages_total"]:
+        incomplete = [s["name"] for s in gates["stages"] if not s["complete"]]
+        errors.append(
+            f"Incomplete stages ({gates['stages_completed']}/{gates['stages_total']}): {incomplete}"
+        )
 
     return {
         "project": project.project_name,
@@ -91,7 +99,10 @@ def check_project_provenance(project_path: str | Path) -> dict[str, Any]:
     }
 
 
-def run_compliance_check(target: str | Path) -> dict[str, Any]:
+def run_compliance_check(
+    target: str | Path,
+    strict: bool = False,
+) -> dict[str, Any]:
     """Run full clean-room compliance scan across a repository or single project directory."""
     root = Path(target).resolve()
     forbidden_files = scan_forbidden_files(root)
@@ -107,11 +118,12 @@ def run_compliance_check(target: str | Path) -> dict[str, Any]:
                 continue
             project_files.append(pf)
 
-    project_checks = [check_project_provenance(pf) for pf in project_files]
+    project_checks = [check_project_provenance(pf, strict=strict) for pf in project_files]
 
     passed = len(forbidden_files) == 0 and all(c["passed"] for c in project_checks)
     return {
         "target": str(root),
+        "strict": strict,
         "passed": passed,
         "forbidden_files": forbidden_files,
         "projects_checked": len(project_checks),

@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from fixtures import write_synthetic_project
 from phyre.cli import main as cli_main
 from phyre.compliance import run_compliance_check
 from phyre.models import EvidenceClaim, ProductTeardown
@@ -17,10 +18,22 @@ from phyre.pipeline import init_workspace, save_project
 class TestCompliance(unittest.TestCase):
     def test_repo_root_passes_clean_room_compliance(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
-        report = run_compliance_check(repo_root)
+        report = run_compliance_check(repo_root, strict=True)
         self.assertTrue(report["passed"], f"Unexpected compliance failures: {report}")
         self.assertEqual(report["forbidden_files"], [])
-        self.assertGreaterEqual(report["projects_checked"], 1)
+
+    def test_strict_mode_fails_incomplete_project_and_passes_complete(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p_incomplete = Path(tmp) / "inc"
+            init_workspace(category="test", directory=p_incomplete)
+            res_inc = run_compliance_check(p_incomplete, strict=True)
+            self.assertFalse(res_inc["passed"])
+            self.assertTrue(any("Incomplete stages" in e for e in res_inc["project_results"][0]["errors"]))
+
+            p_complete = Path(tmp) / "comp"
+            write_synthetic_project(p_complete)
+            res_comp = run_compliance_check(p_complete, strict=True)
+            self.assertTrue(res_comp["passed"])
 
     def test_forbidden_pdf_and_cad_binaries_fail_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -46,7 +59,7 @@ class TestCompliance(unittest.TestCase):
             proj.products.append(
                 ProductTeardown(
                     name="PumpX",
-                    brand="Acme",
+                    brand="Vendor X",
                     specs=[
                         EvidenceClaim(
                             attribute="Pressure",

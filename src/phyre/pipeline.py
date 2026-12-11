@@ -19,9 +19,9 @@ def slugify(text: str) -> str:
 
 def resolve_project_file(path: str | Path) -> Path:
     p = Path(path)
-    if p.is_dir():
-        return p / PROJECT_FILENAME
-    return p
+    if p.suffix.lower() == ".json":
+        return p
+    return p / PROJECT_FILENAME
 
 
 def init_workspace(

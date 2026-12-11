@@ -14,15 +14,20 @@ from .analysis import (
     calculate_idiot_index,
     run_full_analysis,
 )
+from .compliance import run_compliance_check
 from .generators import compile_project_artifacts
 from .models import (
     BOMItem,
     EvidenceClaim,
+    FailureMode,
     FirstPrinciplesProposal,
     PatentRecord,
     ProductTeardown,
     RawMaterialItem,
     RedTeamAudit,
+    SubsystemComparison,
+    TradeoffDecision,
+    ValidationTest,
 )
 from .osint import build_osint_plan, lookup_fcc_id, lookup_patents_live
 from .pipeline import evaluate_stage_gates, init_workspace, load_project, save_project
@@ -66,6 +71,10 @@ TOOLS: list[dict[str, Any]] = [
                 "category": {"type": "string"},
                 "anchor_product": {"type": "string"},
                 "brand": {"type": "string"},
+                "domain": {
+                    "type": "string",
+                    "enum": ["", "water", "air", "thermal", "electronics", "general"],
+                },
             },
             "required": ["category"],
         },
@@ -218,7 +227,7 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "phyre_compile_dossier",
-        "description": "Compile a 7-stage Physical RE project into DOSSIER.md (with Mermaid diagrams), bom_should_cost.csv, and a parametric cad_starter.py script.",
+        "description": "Compile a 7-stage Physical RE project into DOSSIER.md, bom_should_cost.csv, cad_starter.py, and dashboard.html.",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -226,6 +235,103 @@ TOOLS: list[dict[str, Any]] = [
                 "output_dir": {"type": "string", "description": "Optional output directory (defaults to project directory)"},
             },
             "required": ["project_path"],
+        },
+    },
+    {
+        "name": "phyre_record_failure_mode",
+        "description": "Record a field failure mode and clean-room mitigation in Stage 1.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "title": {"type": "string"},
+                "severity": {"type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"]},
+                "affected_products": {"type": "array", "items": {"type": "string"}},
+                "root_cause": {"type": "string"},
+                "source_signal": {"type": "string"},
+                "clean_room_fix": {"type": "string"},
+            },
+            "required": ["project_path", "title", "severity", "root_cause", "clean_room_fix"],
+        },
+    },
+    {
+        "name": "phyre_record_subsystem",
+        "description": "Record a Stage 2 subsystem benchmark comparison and synthesized approach.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "subsystem": {"type": "string"},
+                "winner_product": {"type": "string"},
+                "synthesized_approach": {"type": "string"},
+                "incumbent_notes": {"type": "object"},
+            },
+            "required": ["project_path", "subsystem", "winner_product", "synthesized_approach"],
+        },
+    },
+    {
+        "name": "phyre_record_tradeoff",
+        "description": "Record a Stage 5 engineering trade-off resolution and optional Mermaid schematics.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "conflict": {"type": "string"},
+                "resolution": {"type": "string"},
+                "rationale": {"type": "string"},
+                "options_considered": {"type": "array", "items": {"type": "string"}},
+                "hydraulic_or_mechanical_mermaid": {"type": "string"},
+                "electrical_mermaid": {"type": "string"},
+            },
+            "required": ["project_path", "conflict", "resolution"],
+        },
+    },
+    {
+        "name": "phyre_record_bom_item",
+        "description": "Add or update a Stage 6 BOM component with prototype, 1k, and 10k unit costs.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "subsystem": {"type": "string"},
+                "item": {"type": "string"},
+                "specification": {"type": "string"},
+                "proto_qty": {"type": "integer", "default": 1},
+                "proto_unit_usd": {"type": "number"},
+                "mass_prod_1k_usd": {"type": "number"},
+                "mass_prod_10k_usd": {"type": "number"},
+                "sourcing_channel": {"type": "string"},
+                "notes": {"type": "string"},
+            },
+            "required": ["project_path", "subsystem", "item", "specification", "proto_unit_usd", "mass_prod_1k_usd"],
+        },
+    },
+    {
+        "name": "phyre_record_validation_test",
+        "description": "Record a Stage 7 physical bench validation test closing an OSINT unknown.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project_path": {"type": "string"},
+                "name": {"type": "string"},
+                "target_unknown": {"type": "string"},
+                "test_method": {"type": "string"},
+                "pass_criteria": {"type": "string"},
+                "estimated_cost_usd": {"type": "number"},
+            },
+            "required": ["project_path", "name", "target_unknown", "test_method", "pass_criteria"],
+        },
+    },
+    {
+        "name": "phyre_check_compliance",
+        "description": "Run clean-room compliance check (forbidden binaries/PDFs, VERIFIED source citations, FTO and Red-Team gates).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "target": {"type": "string", "description": "Directory or project path"},
+                "strict": {"type": "boolean", "default": False},
+            },
+            "required": ["target"],
         },
     },
 ]
@@ -255,6 +361,7 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             category=args["category"],
             anchor_product=args.get("anchor_product", ""),
             brand=args.get("brand", ""),
+            domain=args.get("domain", ""),
         )
 
     if name == "phyre_lookup_patents":
@@ -366,6 +473,86 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             p = Path(args["project_path"])
             out_dir = str(p if p.is_dir() else p.parent)
         return compile_project_artifacts(project, out_dir)
+
+    if name == "phyre_record_failure_mode":
+        project = load_project(args["project_path"])
+        fm = FailureMode(
+            title=args["title"],
+            severity=args["severity"],
+            affected_products=list(args.get("affected_products", [])),
+            root_cause=args["root_cause"],
+            source_signal=args.get("source_signal", ""),
+            clean_room_fix=args["clean_room_fix"],
+        )
+        project.failure_modes = [x for x in project.failure_modes if x.title != fm.title]
+        project.failure_modes.append(fm)
+        save_project(project, args["project_path"])
+        return {"recorded": fm.title, "total_failure_modes": len(project.failure_modes)}
+
+    if name == "phyre_record_subsystem":
+        project = load_project(args["project_path"])
+        sub = SubsystemComparison(
+            subsystem=args["subsystem"],
+            incumbent_notes=dict(args.get("incumbent_notes", {})),
+            winner_product=args["winner_product"],
+            synthesized_approach=args["synthesized_approach"],
+        )
+        project.subsystems = [x for x in project.subsystems if x.subsystem != sub.subsystem]
+        project.subsystems.append(sub)
+        save_project(project, args["project_path"])
+        return {"recorded": sub.subsystem, "total_subsystems": len(project.subsystems)}
+
+    if name == "phyre_record_tradeoff":
+        project = load_project(args["project_path"])
+        tr = TradeoffDecision(
+            conflict=args["conflict"],
+            options_considered=list(args.get("options_considered", [])),
+            resolution=args["resolution"],
+            rationale=args.get("rationale", ""),
+        )
+        project.tradeoffs = [x for x in project.tradeoffs if x.conflict != tr.conflict]
+        project.tradeoffs.append(tr)
+        if args.get("hydraulic_or_mechanical_mermaid"):
+            project.hydraulic_or_mechanical_mermaid = args["hydraulic_or_mechanical_mermaid"]
+        if args.get("electrical_mermaid"):
+            project.electrical_mermaid = args["electrical_mermaid"]
+        save_project(project, args["project_path"])
+        return {"recorded": tr.conflict, "total_tradeoffs": len(project.tradeoffs)}
+
+    if name == "phyre_record_bom_item":
+        project = load_project(args["project_path"])
+        item = BOMItem(
+            subsystem=args["subsystem"],
+            item=args["item"],
+            specification=args["specification"],
+            proto_qty=int(args.get("proto_qty", 1)),
+            proto_unit_usd=float(args["proto_unit_usd"]),
+            mass_prod_1k_usd=float(args["mass_prod_1k_usd"]),
+            mass_prod_10k_usd=float(args.get("mass_prod_10k_usd", 0.0)),
+            sourcing_channel=args.get("sourcing_channel", ""),
+            notes=args.get("notes", ""),
+        )
+        project.bom = [x for x in project.bom if x.item != item.item]
+        project.bom.append(item)
+        save_project(project, args["project_path"])
+        return analyze_bom_economics(project.bom, project.target_retail_usd)
+
+    if name == "phyre_record_validation_test":
+        project = load_project(args["project_path"])
+        vt = ValidationTest(
+            name=args["name"],
+            target_unknown=args["target_unknown"],
+            test_method=args["test_method"],
+            pass_criteria=args["pass_criteria"],
+            estimated_cost_usd=float(args.get("estimated_cost_usd", 0.0)),
+        )
+        project.validation_tests = [x for x in project.validation_tests if x.name != vt.name]
+        project.validation_tests.append(vt)
+        save_project(project, args["project_path"])
+        return {"recorded": vt.name, "total_validation_tests": len(project.validation_tests)}
+
+    if name == "phyre_check_compliance":
+        return run_compliance_check(args["target"], strict=bool(args.get("strict", False)))
 
     raise KeyError(f"Unknown tool: {name}")
 

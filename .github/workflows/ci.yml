@@ -29,7 +29,7 @@ jobs:
       - name: Run automated clean-room & provenance compliance gate
         env:
           PYTHONPATH: src
-        run: python -m phyre check .
+        run: python -m phyre check . --strict
 
   dco:
     name: Developer Certificate of Origin (PR Sign-Off)
