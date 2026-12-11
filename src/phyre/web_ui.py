@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import platform
+import shlex
 import shutil
 import subprocess
 import sys
@@ -43,10 +45,172 @@ def build_supplier_url(item: str, specification: str, sourcing_channel: str) -> 
     return f"https://www.google.com/search?tbm=shop&q={q}"
 
 
-def execute_local_action(project_file: Path, action: str) -> dict[str, Any]:
+def detect_local_agent_runner() -> tuple[str, list[str]] | None:
+    """Detect an autonomous agent command from PHYRE_AGENT_CMD or local PATH."""
+    raw = os.environ.get("PHYRE_AGENT_CMD")
+    if raw is not None:
+        custom = raw.strip()
+        if not custom or custom.lower() in {"none", "off", "false", "0"}:
+            return None
+        parts = shlex.split(custom)
+        if parts:
+            return (parts[0], parts)
+        return None
+    for name, args in (
+        ("claude", ["claude", "-p"]),
+        ("codex", ["codex", "exec"]),
+        ("gemini", ["gemini", "-p"]),
+    ):
+        found = shutil.which(name)
+        if found:
+            return (name, [found, *args[1:]])
+    return None
+
+
+_ACTIVE_AGENT_PROCS: list[subprocess.Popen[Any]] = []
+
+
+def dispatch_agent_step(
+    workspace: Path,
+    step_num: int,
+    instruction: str,
+    context_files: list[str],
+) -> dict[str, Any]:
+    """Persist a structured task packet and launch a local autonomous agent if available."""
+    runs_dir = workspace / "agent_runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+
+    task_file = runs_dir / f"step_{step_num}_task.json"
+    task_file.write_text(
+        json.dumps(
+            {
+                "step": step_num,
+                "workspace": str(workspace),
+                "instruction": instruction,
+                "context_files": context_files,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    runner = detect_local_agent_runner()
+    if not runner:
+        return {
+            "dispatched": False,
+            "runner": None,
+            "task_file": str(task_file),
+            "log_file": None,
+        }
+
+    runner_name, base_cmd = runner
+    log_file = runs_dir / f"step_{step_num}.log"
+    full_prompt = (
+        f"Workspace: {workspace}\n"
+        f"Relevant files: {', '.join(context_files)}\n"
+        f"Task (Step {step_num}): {instruction}"
+    )
+    _ACTIVE_AGENT_PROCS[:] = [p for p in _ACTIVE_AGENT_PROCS if p.poll() is None]
+    with log_file.open("w", encoding="utf-8") as fh:
+        proc = subprocess.Popen(  # noqa: S603
+            [*base_cmd, full_prompt],
+            cwd=str(workspace),
+            stdout=fh,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    _ACTIVE_AGENT_PROCS.append(proc)
+    return {
+        "dispatched": True,
+        "runner": runner_name,
+        "pid": proc.pid,
+        "task_file": str(task_file),
+        "log_file": str(log_file),
+    }
+
+
+def execute_local_action(
+    project_file: Path,
+    action: str,
+    payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Execute a safe allowlisted local prototype action inside the project workspace."""
     workspace = project_file.parent.resolve()
     project = load_project(project_file)
+    data = payload or {}
+
+    if action == "run_step":
+        step = int(data.get("step", 0))
+        instruction = str(data.get("instruction", "")).strip()
+        context_files = [str(project_file)]
+        local_summary = ""
+
+        if step == 1:
+            manifest_path = workspace / "order_manifest.json"
+            manifest = [
+                {
+                    "subsystem": b.subsystem,
+                    "component": b.item,
+                    "specification": b.specification,
+                    "quantity": b.proto_qty,
+                    "unit_usd": b.proto_unit_usd,
+                    "supplier": b.sourcing_channel,
+                    "order_url": build_supplier_url(b.item, b.specification, b.sourcing_channel),
+                }
+                for b in project.bom
+            ]
+            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            context_files.append(str(manifest_path))
+            local_summary = f"Prepared order manifest ({len(manifest)} parts) in {manifest_path.name}."
+        elif step == 2:
+            res_3d = execute_local_action(project_file, "export_3d")
+            context_files.append(str(workspace / "cad_starter.py"))
+            local_summary = res_3d["message"]
+        elif step == 3:
+            from .generators import build_wiring_rows, render_wiring_guide_csv
+
+            w_csv = workspace / "wiring_guide.csv"
+            w_json = workspace / "wiring_netlist.json"
+            w_csv.write_text(render_wiring_guide_csv(project), encoding="utf-8")
+            w_json.write_text(json.dumps(build_wiring_rows(project), indent=2) + "\n", encoding="utf-8")
+            context_files.extend([str(w_csv), str(w_json)])
+            local_summary = f"Generated wiring table and netlist ({w_json.name})."
+        elif step == 4:
+            res_flash = execute_local_action(project_file, "flash_board")
+            context_files.append(str(workspace / "controller_sketch" / "controller_sketch.ino"))
+            local_summary = res_flash["message"]
+        elif step == 5:
+            from .generators import compile_project_artifacts
+
+            compile_project_artifacts(project, workspace)
+            report = run_full_analysis(project)
+            sanity = report["physical_sanity"]
+            local_summary = (
+                f"Re-verified project ({sanity['error_count']} geometry errors, "
+                f"{sanity['warning_count']} warnings) and refreshed all build files."
+            )
+        else:
+            return {"ok": False, "action": action, "message": f"Unknown step: {step}"}
+
+        dispatch = dispatch_agent_step(workspace, step, instruction, context_files)
+        if dispatch["dispatched"]:
+            msg = (
+                f"{local_summary} Dispatched automatically to {dispatch['runner']} "
+                f"(log: agent_runs/step_{step}.log)."
+            )
+        else:
+            msg = (
+                f"{local_summary} Saved task packet (agent_runs/step_{step}_task.json). "
+                "Set PHYRE_AGENT_CMD to connect your autonomous agent runner."
+            )
+        return {
+            "ok": True,
+            "action": action,
+            "step": step,
+            "message": msg,
+            "dispatch": dispatch,
+        }
 
     if action == "compile":
         from .generators import compile_project_artifacts
@@ -72,7 +236,7 @@ def execute_local_action(project_file: Path, action: str) -> dict[str, Any]:
                 "action": action,
                 "message": (
                     f"Saved 3D script to {cad_script}. To export the 3D file locally, install the "
-                    "3D engine once (`pip install cadquery`) and click Build 3D Model again."
+                    "3D engine once (`pip install cadquery`) and click Build & quote frame again."
                 ),
             }
         proc = subprocess.run(
@@ -110,7 +274,7 @@ def execute_local_action(project_file: Path, action: str) -> dict[str, Any]:
                 "action": action,
                 "message": (
                     f"Saved ready-to-upload controller sketch at {ino_path}. "
-                    "Install the free uploader once (`brew install arduino-cli`), connect your board, and click Upload again."
+                    "Install the free uploader once (`brew install arduino-cli`), connect your board, and click Build & upload code again."
                 ),
             }
 
@@ -136,7 +300,7 @@ def execute_local_action(project_file: Path, action: str) -> dict[str, Any]:
                 "action": action,
                 "message": (
                     f"Controller uploader is ready and sketch is saved at {ino_path}. "
-                    "No microcontroller board detected—plug in your board via cable and click Upload again."
+                    "No microcontroller board detected—plug in your board via cable and click Build & upload code again."
                 ),
             }
 
@@ -726,17 +890,25 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       line-height: 1.5;
       color: #d4d4d8;
     }}
-    .copy-prompt-btn {{
-      background: #27272a;
-      border: 1px solid #3f3f46;
-      color: #fafaf9;
+    .run-step-btn {{
+      background: #fafaf9;
+      border: 1px solid #fafaf9;
+      color: #18181b;
       border-radius: 6px;
-      padding: 3px 9px;
-      font-size: 0.74rem;
-      font-weight: 600;
+      padding: 4px 12px;
+      font-size: 0.76rem;
+      font-weight: 700;
       cursor: pointer;
     }}
-    .copy-prompt-btn:hover {{ border-color: #a1a1aa; }}
+    .run-step-btn:hover {{ opacity: 0.88; }}
+    .run-step-btn:disabled {{ opacity: 0.55; cursor: wait; }}
+    .step-run-status {{
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: #86efac;
+      display: none;
+    }}
+    .step-run-status.show {{ display: block; }}
     .buy-link {{
       color: var(--ink);
       font-size: 0.78rem;
@@ -746,19 +918,6 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       white-space: nowrap;
     }}
     .buy-link:hover {{ opacity: 0.7; }}
-    .action-status {{
-      display: none;
-      margin-bottom: 18px;
-      padding: 12px 15px;
-      border-radius: 8px;
-      font-size: 0.85rem;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--ink);
-    }}
-    .action-status.show {{ display: block; }}
-    .action-status.ok {{ border-color: #bbf7d0; background: var(--green-bg); color: var(--green); }}
-    .action-status.warn {{ border-color: #fde68a; background: var(--amber-bg); color: var(--amber); }}
     .unknown-list {{
       margin: 0;
       padding-left: 18px;
@@ -890,9 +1049,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
 
     <section id="build-guide">
       <h2>Step-by-Step Prototype Build Guide</h2>
-      <p class="section-desc">Each step splits hands-on <strong>Human</strong> work from <strong>Agent</strong> instructions you can copy straight into your coding agent.</p>
-
-      <div class="action-status" id="action-status"></div>
+      <p class="section-desc">Each step separates hands-on <strong>Human</strong> work from automated <strong>Agent</strong> actions you can run directly.</p>
 
       <div class="ikea-step">
         <div class="ikea-step-head">
@@ -907,15 +1064,12 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       </div>
 
       <div class="ikea-step">
-        <div class="ikea-step-head" style="justify-content:space-between;">
-          <div style="display:flex;align-items:center;gap:12px;">
-            <span class="step-circle">2</span>
-            <div>
-              <h3 class="step-heading">Cut &amp; assemble the outer frame</h3>
-              <p class="step-sub" id="step2-sub"></p>
-            </div>
+        <div class="ikea-step-head">
+          <span class="step-circle">2</span>
+          <div>
+            <h3 class="step-heading">Cut &amp; assemble the outer frame</h3>
+            <p class="step-sub" id="step2-sub"></p>
           </div>
-          <button class="btn-secondary" type="button" id="step2-action-btn" style="padding:6px 12px;font-size:0.78rem;"></button>
         </div>
         <div class="canvas-wrap" style="margin-bottom:14px;">
           <canvas id="viewer-3d" width="680" height="310"></canvas>
@@ -940,15 +1094,12 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       </div>
 
       <div class="ikea-step">
-        <div class="ikea-step-head" style="justify-content:space-between;">
-          <div style="display:flex;align-items:center;gap:12px;">
-            <span class="step-circle">4</span>
-            <div>
-              <h3 class="step-heading">Program the controller &amp; power on</h3>
-              <p class="step-sub">Upload the controller program over cable and verify startup and safety shutoff behavior.</p>
-            </div>
+        <div class="ikea-step-head">
+          <span class="step-circle">4</span>
+          <div>
+            <h3 class="step-heading">Program the controller &amp; power on</h3>
+            <p class="step-sub">Upload the controller program over cable and verify startup and safety shutoff behavior.</p>
           </div>
-          <button class="btn-secondary" type="button" id="step4-action-btn" style="padding:6px 12px;font-size:0.78rem;"></button>
         </div>
         <ol class="unknown-list" id="firmware-steps-list" style="margin-bottom:14px;"></ol>
         <div class="handoff-grid" id="handoff-4"></div>
@@ -957,13 +1108,11 @@ def render_dashboard_html(project: PhysicalProject) -> str:
           <div class="details-body">
             <div class="code-head">
               <div class="col-label" style="margin:0;">Starter Microcontroller Code (firmware_starter.cpp)</div>
-              <button class="copy-btn" type="button" data-copy="firmware-code">Copy code</button>
             </div>
             <pre class="diagram" id="firmware-code"></pre>
 
             <div class="code-head">
               <div class="col-label" style="margin:0;">Starter 3D Enclosure Script (cad_starter.py)</div>
-              <button class="copy-btn" type="button" data-copy="cad-code">Copy script</button>
             </div>
             <pre class="diagram" id="cad-code"></pre>
           </div>
@@ -975,7 +1124,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
           <span class="step-circle">5</span>
           <div>
             <h3 class="step-heading">Measure on your desk &amp; iterate to Revision 2</h3>
-            <p class="step-sub">Real hardware closes the final 20% that public data cannot measure. Feed your bench measurements back to your agent.</p>
+            <p class="step-sub">Real hardware closes the final 20% that public data cannot measure. Feed your bench measurements back into the design.</p>
           </div>
         </div>
         <div class="handoff-grid" id="handoff-5" style="margin-top:0;"></div>
@@ -1221,69 +1370,28 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     document.getElementById("bom-search").addEventListener("input", (e) => renderBom(e.target.value));
 
     const BF = DATA.build_files || {{ wiring_rows: [], firmware_cpp: "", cad_python: "" }};
-    const isLocalServer = window.location.protocol === "http:" || window.location.protocol === "https:";
-    const statusBox = document.getElementById("action-status");
-    const showStatus = (msg, ok = true) => {{
-      statusBox.textContent = msg;
-      statusBox.className = "action-status show " + (ok ? "ok" : "warn");
-    }};
 
-    // Direct local automation when running via `phyre ui`; static file export fallback offline
-    const triggerDownload = (filename, content, mime = "text/plain;charset=utf-8") => {{
-      const blob = new Blob([content], {{ type: mime }});
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }};
-    const buildShoppingCsv = () => {{
-      const header = "Subsystem,Component,Specification,Quantity,Prototype_Unit_USD,Supplier";
-      const rows = (P.bom || []).map((b) =>
-        [b.subsystem, b.item, b.specification, b.proto_qty, b.proto_unit_usd, b.sourcing_channel]
-          .map((v) => '"' + String(v ?? "").replace(/"/g, '""') + '"')
-          .join(",")
-      );
-      return [header, ...rows].join("\\n") + "\\n";
-    }};
-    const slug = (P.project_name || "prototype").replace(/[^a-z0-9_-]/gi, "_");
-
-    const runLocalAction = async (action, btn) => {{
+    const runStepAutomatically = async (stepNum, instruction, btn, statusEl) => {{
       const orig = btn.textContent;
       btn.disabled = true;
-      btn.textContent = "Working…";
+      btn.textContent = "Running…";
       try {{
         const resp = await fetch("/api/action", {{
           method: "POST",
           headers: {{ "Content-Type": "application/json" }},
-          body: JSON.stringify({{ action, project: P.project_name }}),
+          body: JSON.stringify({{ action: "run_step", step: stepNum, instruction, project: P.project_name }}),
         }});
         const data = await resp.json();
-        showStatus(data.message || "Completed.", Boolean(data.ok));
-      }} catch (err) {{
-        showStatus("Local server unreachable. Re-run `phyre ui` to trigger local actions.", false);
+        statusEl.textContent = data.message || "Completed.";
+        statusEl.classList.add("show");
+      }} catch (_) {{
+        statusEl.textContent = "Start the local server (`phyre ui`) to run automated steps directly.";
+        statusEl.classList.add("show");
       }} finally {{
         btn.disabled = false;
         btn.textContent = orig;
       }}
     }};
-
-    const step2Btn = document.getElementById("step2-action-btn");
-    const step4Btn = document.getElementById("step4-action-btn");
-    if (isLocalServer) {{
-      step2Btn.textContent = "Build 3D file";
-      step2Btn.addEventListener("click", () => runLocalAction("export_3d", step2Btn));
-      step4Btn.textContent = "Upload to board";
-      step4Btn.addEventListener("click", () => runLocalAction("flash_board", step4Btn));
-    }} else {{
-      step2Btn.textContent = "Save 3D script";
-      step2Btn.addEventListener("click", () => triggerDownload(`${{slug}}_enclosure_3d.py`, BF.cad_python || ""));
-      step4Btn.textContent = "Save controller file";
-      step4Btn.addEventListener("click", () => triggerDownload(`${{slug}}_controller.ino`, BF.firmware_cpp || ""));
-    }}
 
     // Step 1: Grouped IKEA parts layout with direct Buy links
     document.getElementById("step1-sub").textContent =
@@ -1537,10 +1645,11 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     document.getElementById("firmware-code").textContent = BF.firmware_cpp || "";
     document.getElementById("cad-code").textContent = BF.cad_python || "";
 
-    // Human + Agent Hand-Off Cards for Steps 1-5
+    // Human + Automated Agent Execution Cards for Steps 1-5 (no manual copy-paste!)
     const targetName = P.target_product_name || P.project_name;
-    const renderHandoff = (elId, humanText, agentPrompt) => {{
-      const pid = elId + "-prompt";
+    const renderHandoff = (elId, stepNum, humanText, agentText, btnLabel) => {{
+      const statusId = `${{elId}}-status`;
+      const btnId = `${{elId}}-run`;
       document.getElementById(elId).innerHTML = `
         <div class="handoff-box">
           <div class="handoff-head"><span class="role-pill">Human action</span></div>
@@ -1548,51 +1657,53 @@ def render_dashboard_html(project: PhysicalProject) -> str:
         </div>
         <div class="handoff-box handoff-agent">
           <div class="handoff-head">
-            <span class="role-pill role-pill-agent">Agent instruction</span>
-            <button class="copy-prompt-btn" type="button" data-copy="${{pid}}">Copy prompt</button>
+            <span class="role-pill role-pill-agent">Automated agent</span>
+            <button class="run-step-btn" type="button" id="${{btnId}}">${{esc(btnLabel)}}</button>
           </div>
-          <p class="agent-prompt-txt" id="${{pid}}">${{esc(agentPrompt)}}</p>
+          <p class="agent-prompt-txt">${{esc(agentText)}}</p>
+          <div class="step-run-status" id="${{statusId}}"></div>
         </div>
       `;
+      const btn = document.getElementById(btnId);
+      const st = document.getElementById(statusId);
+      btn.addEventListener("click", () => runStepAutomatically(stepNum, agentText, btn, st));
     }};
 
     renderHandoff(
       "handoff-1",
+      1,
       "Approve checkout on the carts staged by your agent, then unbox the delivered parts on a clear workbench.",
-      `Find in-stock parts matching all ${{(P.bom || []).length}} components in ${{targetName}}, swap drop-in equivalents if anything is unavailable, add them to supplier shopping carts, and return the staged cart links and total for final checkout approval.`
+      `Find in-stock parts matching all ${{(P.bom || []).length}} components in ${{targetName}}, swap drop-in equivalents if anything is unavailable, add them to supplier shopping carts, and return staged cart links for checkout approval.`,
+      "Stage parts order"
     );
     renderHandoff(
       "handoff-2",
+      2,
       "Approve the fabrication order staged by your agent, then bolt the delivered panels together and seat the perimeter sealing gaskets.",
-      `Expand cad_starter.py for ${{targetName}} (${{enc.width_mm}} × ${{enc.depth_mm}} × ${{enc.height_mm}} mm, ${{enc.wall_mm}} mm wall) with exact fastener holes, ${{fanCount >= 2 ? fanCount + " circular " + fanDia + " mm fan cutouts, " : ""}}gasket flanges, and flat-pattern cut files; upload the files to a metal-cutting or 3D-printing shop and stage the quote for checkout approval.`
+      `Expand cad_starter.py for ${{targetName}} (${{enc.width_mm}} × ${{enc.depth_mm}} × ${{enc.height_mm}} mm, ${{enc.wall_mm}} mm wall) with exact fastener holes, ${{fanCount >= 2 ? fanCount + " circular " + fanDia + " mm fan cutouts, " : ""}}gasket flanges, and flat-pattern cut files; upload to a metal-cutting or 3D-printing shop and stage the quote.`,
+      "Build & quote frame"
     );
     renderHandoff(
       "handoff-3",
-      "Connect the power adapter, controller board, motors, sensors, and screen following the wiring illustration above—double-check polarity and voltage rails before plugging into wall power.",
-      `Convert wiring_guide.csv for ${{targetName}} into a complete pin-mapped circuit schematic and two-layer circuit board layout with reverse-polarity protection and mounting holes matching the enclosure.`
+      3,
+      "Connect the power adapter, controller board, motors, sensors, and screen following the wiring illustration above—double-check polarity before plugging into wall power.",
+      `Generate wiring_netlist.json and convert wiring_guide.csv for ${{targetName}} into a complete pin-mapped circuit schematic and two-layer circuit board layout with reverse-polarity protection.`,
+      "Build wiring & board"
     );
     renderHandoff(
       "handoff-4",
-      "Connect the microcontroller board to your computer with a cable, press Upload to board (or open the sketch in Arduino), then verify the start button and deliberate fault shutoff.",
-      `Complete firmware_starter.cpp for ${{targetName}} by adding real sensor drivers, smooth closed-loop speed control, display rendering, and hardware fault lockouts, then compile and upload it to the connected board.`
+      4,
+      "Connect the microcontroller board to your computer with a cable, then verify the start button and deliberate fault shutoff once uploaded.",
+      `Complete firmware_starter.cpp for ${{targetName}} with real sensor drivers, closed-loop speed control, display rendering, and hardware fault lockouts, then compile and upload to the connected board.`,
+      "Build & upload code"
     );
     renderHandoff(
       "handoff-5",
-      `Run the ${{(P.validation_tests || []).length}} bench validation tests on your assembled prototype and record real numbers (output performance, sound level in decibels, power draw in watts, and any sealing or thermal issues).`,
-      `Ingest my measured bench test results into project.json for ${{targetName}}, upgrade matching unverified parameters to verified values, re-run physical sanity checks, and generate Revision 2 updates for the frame, parts list, and controller code.`
+      5,
+      `Run the ${{(P.validation_tests || []).length}} bench validation tests on your assembled prototype and record measured output, decibels, power draw in watts, and any sealing or thermal findings.`,
+      `Ingest measured bench test results into project.json for ${{targetName}}, upgrade unverified parameters to verified values, re-run physical sanity checks, and generate Revision 2 updates.`,
+      "Verify & iterate"
     );
-
-    document.querySelectorAll(".copy-btn, .copy-prompt-btn").forEach((btn) => {{
-      btn.addEventListener("click", async () => {{
-        const targetEl = document.getElementById(btn.dataset.copy);
-        try {{
-          await navigator.clipboard.writeText(targetEl.textContent);
-          const orig = btn.textContent;
-          btn.textContent = "Copied";
-          setTimeout(() => (btn.textContent = orig), 1400);
-        }} catch (_) {{}}
-      }});
-    }});
 
     const unknowns = (P.products || []).flatMap((p) => (p.unknowns || []).map((u) => `<li><strong>${{esc(p.name)}}:</strong> ${{esc(u)}}</li>`));
     document.getElementById("unknowns-list").innerHTML = unknowns.join("") || "<li>None logged.</li>";
@@ -1763,7 +1874,7 @@ def serve_dashboard(
                 self._send(404, "application/json; charset=utf-8", b'{"ok":false,"message":"Project not found"}')
                 return
 
-            result = execute_local_action(pf, str(body_json.get("action", "")))
+            result = execute_local_action(pf, str(body_json.get("action", "")), body_json)
             self._send(200, "application/json; charset=utf-8", json.dumps(result).encode("utf-8"))
 
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
