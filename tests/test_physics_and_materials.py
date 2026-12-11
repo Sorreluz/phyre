@@ -14,7 +14,7 @@ from phyre.mcp_server import dispatch_tool
 from phyre.models import BOMItem, EnclosureDimensions, ValidationTest
 from phyre.physics import run_physical_sanity_checks
 from phyre.pipeline import init_workspace, save_project
-from phyre.web_ui import build_supplier_url
+from phyre.web_ui import build_supplier_url, discover_visual_assets, render_dashboard_html
 
 
 class TestPhysicsAndMaterials(unittest.TestCase):
@@ -115,12 +115,26 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             self.assertIn("Build Manual", dash_html)
             self.assertIn("Engineering Proof", dash_html)
             self.assertIn("Parts &amp; tools before you start", dash_html)
-            self.assertIn("Exploded", dash_html)
+            self.assertIn("Studio 3D", dash_html)
+            self.assertIn("Exploded 3D", dash_html)
+            self.assertIn("X-Ray", dash_html)
             self.assertIn("Measure on your desk", dash_html)
             self.assertNotIn("Copy prompt", dash_html)
             self.assertNotIn("Automated agent", dash_html)
             self.assertNotIn("Stage parts order", dash_html)
             self.assertNotIn("/api/action", dash_html)
+
+            # Verify automatic discovery of agent-generated studio renders in workspace/renders/
+            renders_dir = Path(tmp) / "renders"
+            renders_dir.mkdir(exist_ok=True)
+            (renders_dir / "concept_render.png").write_bytes(b"png-placeholder")
+            (renders_dir / "exploded_render.jpg").write_bytes(b"jpg-placeholder")
+            discovered = discover_visual_assets(Path(tmp), url_prefix="/assets/test/")
+            self.assertEqual(discovered["concept_render"], "/assets/test/renders/concept_render.png")
+            self.assertEqual(discovered["exploded_render"], "/assets/test/renders/exploded_render.jpg")
+            rendered_with_assets = render_dashboard_html(proj, workspace=Path(tmp))
+            self.assertIn("renders/concept_render.png", rendered_with_assets)
+            self.assertIn("renders/exploded_render.jpg", rendered_with_assets)
 
             # Verify direct supplier URLs
             self.assertIn("digikey.com", build_supplier_url("Sensor", "3.3V", "DigiKey"))

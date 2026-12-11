@@ -38,6 +38,48 @@ def build_supplier_url(item: str, specification: str, sourcing_channel: str) -> 
     return f"https://www.google.com/search?tbm=shop&q={q}"
 
 
+_ALLOWED_ASSET_MIME: dict[str, str] = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".stl": "application/octet-stream",
+}
+
+
+def discover_visual_assets(workspace: Path | None, url_prefix: str = "") -> dict[str, str]:
+    """Discover optional agent-generated studio renders and 3D meshes in a project workspace."""
+    if not workspace or not workspace.exists():
+        return {}
+    base = workspace.resolve()
+    assets: dict[str, str] = {}
+    search_dirs = [base / "renders", base]
+
+    def _find(stems: tuple[str, ...], exts: tuple[str, ...]) -> str | None:
+        for d in search_dirs:
+            if not d.is_dir():
+                continue
+            for stem in stems:
+                for ext in exts:
+                    cand = d / f"{stem}{ext}"
+                    if cand.is_file():
+                        rel = cand.relative_to(base).as_posix()
+                        return f"{url_prefix}{rel}"
+        return None
+
+    concept = _find(("concept_render", "hero_render", "render"), (".png", ".jpg", ".jpeg", ".webp"))
+    exploded = _find(("exploded_render", "exploded_view"), (".png", ".jpg", ".jpeg", ".webp"))
+    stl = _find(("enclosure", "model"), (".stl",))
+    if concept:
+        assets["concept_render"] = concept
+    if exploded:
+        assets["exploded_render"] = exploded
+    if stl:
+        assets["stl_mesh"] = stl
+    return assets
+
+
 _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -196,6 +238,45 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     .pill-green { color: var(--green); background: var(--green-bg); border-color: #bbf7d0; }
     .pill-amber { color: var(--amber); background: var(--amber-bg); border-color: #fde68a; }
     .pill-red { color: var(--red); background: var(--red-bg); border-color: #fecaca; }
+
+    /* Hero studio product render showcase (shown automatically when agent generates a render) */
+    .hero-showcase {
+      display: none;
+      margin-bottom: 24px;
+      background: #f5f5f3;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .hero-showcase.show { display: block; }
+    .hero-showcase img {
+      display: block;
+      width: 100%;
+      max-height: 460px;
+      object-fit: cover;
+      background: #f5f5f3;
+    }
+    .hero-caption {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 11px 18px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .render-img-stage {
+      display: none;
+      width: 100%;
+      max-height: 440px;
+      object-fit: contain;
+      border-radius: 8px;
+      background: #fafaf9;
+      margin: 0 auto;
+    }
+    .render-img-stage.show { display: block; }
 
     /* IKEA Booklet Page Cards */
     .manual-page {
@@ -691,6 +772,15 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         <div class="trust-row" id="trust-row"></div>
       </div>
 
+      <!-- INDUSTRIAL DESIGN STUDIO RENDER (auto-shown when renders/concept_render.* exists) -->
+      <div class="hero-showcase" id="hero-showcase">
+        <img id="hero-render-img" alt="Industrial design concept render" />
+        <div class="hero-caption">
+          <span id="hero-caption-left">Industrial design concept</span>
+          <span id="hero-caption-right"></span>
+        </div>
+      </div>
+
       <!-- PAGE 0: PARTS & TOOLS -->
       <section class="manual-page" id="step-0">
         <div class="page-head">
@@ -718,12 +808,15 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           </div>
         </div>
         <div class="diagram-frame">
-          <div class="viewer-controls">
-            <button class="view-pill active" type="button" id="btn-assembled">Assembled</button>
-            <button class="view-pill" type="button" id="btn-exploded">Exploded</button>
+          <div class="viewer-controls" id="viewer-controls">
+            <button class="view-pill active" type="button" id="btn-studio">Studio 3D</button>
+            <button class="view-pill" type="button" id="btn-exploded">Exploded 3D</button>
+            <button class="view-pill" type="button" id="btn-xray">X-Ray</button>
+            <button class="view-pill" type="button" id="btn-illustrated" style="display:none;">Illustrated</button>
           </div>
-          <canvas id="viewer-3d" width="760" height="340"></canvas>
-          <div class="diagram-caption">Drag to rotate · Switch between Assembled and Exploded views · Dimensions in millimeters</div>
+          <canvas id="viewer-3d" width="760" height="360"></canvas>
+          <img id="exploded-render-img" class="render-img-stage" alt="Exploded assembly illustration" />
+          <div class="diagram-caption" id="viewer-caption">Drag to rotate · Solid shaded industrial design preview · Dimensions in millimeters</div>
         </div>
         <div class="cut-grid" id="cut-grid"></div>
       </section>
@@ -858,6 +951,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     const G = DATA.gates;
     const A = DATA.analysis;
     const BUY = DATA.buy_links || {};
+    const ASSETS = DATA.visual_assets || {};
     const BF = DATA.build_files || { wiring_rows: [], firmware_cpp: "", cad_python: "" };
     const ps = A.physical_sanity || { passed: true, error_count: 0, warning_count: 0, issues: [], landed_cost_1k: null };
     const fto = A.patent_fto || { blockers: [], records: [] };
@@ -900,6 +994,15 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       </span>
       <span class="pill">Prototype parts: ${usd(bom.prototype_1_unit_usd)}</span>
     `;
+
+    // Show industrial design studio render at top when generated
+    if (ASSETS.concept_render) {
+      const heroBox = document.getElementById("hero-showcase");
+      document.getElementById("hero-render-img").src = ASSETS.concept_render;
+      document.getElementById("hero-caption-left").textContent = `${targetName} · Industrial design concept`;
+      document.getElementById("hero-caption-right").textContent = `${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm`;
+      heroBox.classList.add("show");
+    }
 
     // Minimalist monochrome IKEA SVG icons by part type
     const partIconSvg = (text) => {
@@ -974,25 +1077,84 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     const filterItem = bomItems.find((b) => /filter|hepa|carbon|panel/i.test(b.item + " " + b.specification));
     const hasSidePanels = bomItems.some((b) => b.proto_qty >= 2 && /filter|panel/i.test(b.item + " " + b.specification));
 
-    // STEP 1: Interactive 3D Frame (Assembled <-> Exploded IKEA Animation)
+    // STEP 1: Shaded Industrial-Design 3D Engine (Lambertian lighting, back-face culling, Studio/Exploded/X-Ray + STL + Illustrated)
     document.getElementById("frame-sub").textContent =
       `Six flat panels form a ${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm enclosure (${enc.wall_mm} mm wall).`;
 
     const canvas = document.getElementById("viewer-3d");
     const ctx = canvas.getContext("2d");
-    let yaw = -0.62;
-    let pitch = 0.40;
+    const explodedImg = document.getElementById("exploded-render-img");
+    const viewerCaption = document.getElementById("viewer-caption");
+
+    let yaw = -0.58;
+    let pitch = 0.34;
+    let viewMode = "studio"; // studio | exploded | xray | illustrated
     let explodeTarget = 0;
     let explodeCurrent = 0;
 
-    const project3D = (x, y, z, scale, cx, cy) => {
+    const rotPt = (x, y, z) => {
       const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
       const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
       const x1 = x * cosY - z * sinY;
       const z1 = x * sinY + z * cosY;
       const y2 = y * cosP - z1 * sinP;
       const z2 = y * sinP + z1 * cosP;
-      return [cx + x1 * scale, cy - y2 * scale, z2];
+      return [x1, y2, z2];
+    };
+
+    // Build an oriented 3D solid box (6 outward-facing quads) with RGB base color
+    const addBox = (faces, cx0, cy0, cz0, sx, sy, sz, rgb, opts = {}) => {
+      const hx = sx / 2, hy = sy / 2, hz = sz / 2;
+      const v = [
+        [cx0 - hx, cy0 - hy, cz0 - hz], [cx0 + hx, cy0 - hy, cz0 - hz],
+        [cx0 + hx, cy0 + hy, cz0 - hz], [cx0 - hx, cy0 + hy, cz0 - hz],
+        [cx0 - hx, cy0 - hy, cz0 + hz], [cx0 + hx, cy0 - hy, cz0 + hz],
+        [cx0 + hx, cy0 + hy, cz0 + hz], [cx0 - hx, cy0 + hy, cz0 + hz],
+      ];
+      // Outward CCW winding when viewed from outside (right-handed +X right, +Y up, +Z toward viewer)
+      const defs = [
+        [4, 5, 6, 7], // +Z front
+        [1, 0, 3, 2], // -Z back
+        [5, 1, 2, 6], // +X right
+        [0, 4, 7, 3], // -X left
+        [7, 6, 2, 3], // +Y top
+        [0, 1, 5, 4], // -Y bottom
+      ];
+      defs.forEach((idx) => {
+        faces.push({
+          pts: idx.map((i) => v[i]),
+          rgb,
+          alpha: opts.alpha ?? 1,
+          stroke: opts.stroke ?? null,
+          strokeW: opts.strokeW ?? 0.6,
+        });
+      });
+    };
+
+    // Build a 3D vertical cylinder (used for fan hubs, rotary control dial, silicone feet)
+    const addCyl = (faces, cx0, cy0, cz0, r, h, segs, rgb, opts = {}) => {
+      const hy = h / 2;
+      const topPts = [];
+      const botPts = [];
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const px = cx0 + Math.cos(a) * r;
+        const pz = cz0 + Math.sin(a) * r;
+        topPts.push([px, cy0 + hy, pz]);
+        botPts.push([px, cy0 - hy, pz]);
+      }
+      for (let i = 0; i < segs; i++) {
+        const j = (i + 1) % segs;
+        faces.push({
+          pts: [botPts[i], botPts[j], topPts[j], topPts[i]],
+          rgb,
+          alpha: opts.alpha ?? 1,
+          stroke: opts.stroke ?? null,
+          strokeW: 0.4,
+        });
+      }
+      faces.push({ pts: [...topPts].reverse(), rgb, alpha: opts.alpha ?? 1, stroke: opts.stroke ?? null, strokeW: 0.5 });
+      faces.push({ pts: botPts, rgb, alpha: opts.alpha ?? 1, stroke: null, strokeW: 0 });
     };
 
     const draw3D = () => {
@@ -1000,170 +1162,232 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       ctx.clearRect(0, 0, W, H);
       const w = enc.width_mm, d = enc.depth_mm, h = enc.height_mm;
       const maxDim = Math.max(w, d, h, 100);
-      const spread = explodeCurrent * maxDim * 0.24;
-      const scale = (Math.min(W, H) * (explodeCurrent > 0.05 ? 0.41 : 0.52)) / maxDim;
+      const spread = explodeCurrent * maxDim * 0.22;
+      const scale = (Math.min(W, H) * (explodeCurrent > 0.05 ? 0.37 : 0.49)) / maxDim;
       const cx = W * 0.5, cy = H * 0.53;
       const hw = w / 2, hh = h / 2, hd = d / 2;
+      const t = Math.max(8, Math.min(14, maxDim * 0.025));
+      const xray = viewMode === "xray";
+      const shellAlpha = xray ? 0.24 : 1.0;
 
-      const panels = [
-        {
-          id: "D",
-          fill: "rgba(228,228,231,0.45)",
-          pts: [[-hw, -hh - spread, -hd], [hw, -hh - spread, -hd], [hw, -hh - spread, hd], [-hw, -hh - spread, hd]],
-          guideFrom: [0, -hh, 0],
-          guideTo: [0, -hh - spread, 0],
-          labelPos: [0, -hh - spread, hd + 18],
-        },
-        {
-          id: "C",
-          fill: "rgba(244,244,242,0.8)",
-          pts: [[-hw, -hh, -hd - spread], [hw, -hh, -hd - spread], [hw, hh, -hd - spread], [-hw, hh, -hd - spread]],
-          guideFrom: [0, 0, -hd],
-          guideTo: [0, 0, -hd - spread],
-          labelPos: null,
-        },
-        {
-          id: "B",
-          fill: "rgba(235,233,230,0.72)",
-          pts: [[-hw - spread, -hh, -hd], [-hw - spread, -hh, hd], [-hw - spread, hh, hd], [-hw - spread, hh, -hd]],
-          guideFrom: [-hw, 0, 0],
-          guideTo: [-hw - spread, 0, 0],
-          sideBay: -hw - spread - 0.6,
-          labelPos: [-hw - spread - 24, 0, 0],
-        },
-        {
-          id: "B",
-          fill: "rgba(235,233,230,0.72)",
-          pts: [[hw + spread, -hh, -hd], [hw + spread, -hh, hd], [hw + spread, hh, hd], [hw + spread, hh, -hd]],
-          guideFrom: [hw, 0, 0],
-          guideTo: [hw + spread, 0, 0],
-          sideBay: hw + spread + 0.6,
-          labelPos: [hw + spread + 24, 0, 0],
-        },
-        {
-          id: "C",
-          fill: "rgba(250,250,249,0.78)",
-          pts: [[-hw, -hh, hd + spread], [hw, -hh, hd + spread], [hw, hh, hd + spread], [-hw, hh, hd + spread]],
-          guideFrom: [0, 0, hd],
-          guideTo: [0, 0, hd + spread],
-          labelPos: [0, 0, hd + spread + 22],
-        },
-        {
-          id: "A",
-          fill: "rgba(255,255,255,0.92)",
-          pts: [[-hw, hh + spread, -hd], [hw, hh + spread, -hd], [hw, hh + spread, hd], [-hw, hh + spread, hd]],
-          guideFrom: [0, hh, 0],
-          guideTo: [0, hh + spread, 0],
-          topFansY: hh + spread + 0.6,
-          labelPos: [0, hh + spread + 24, 0],
-        },
-      ].map((p) => {
-        const proj = p.pts.map(([x, y, z]) => project3D(x, y, z, scale, cx, cy));
-        return { ...p, proj, zAvg: proj.reduce((s, pt) => s + pt[2], 0) / proj.length };
-      }).sort((a, b) => a.zAvg - b.zAvg);
+      // Soft studio floor contact shadow
+      const shadowY = cy + (hh + 26 + spread * 0.55) * scale;
+      const grad = ctx.createRadialGradient(cx, shadowY, 10, cx, shadowY, hw * scale * 1.45);
+      grad.addColorStop(0, "rgba(24,24,27,0.16)");
+      grad.addColorStop(0.65, "rgba(24,24,27,0.05)");
+      grad.addColorStop(1, "rgba(24,24,27,0)");
+      ctx.save();
+      ctx.translate(cx, shadowY);
+      ctx.scale(1.15, 0.32);
+      ctx.beginPath();
+      ctx.arc(0, 0, hw * scale * 1.35, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.restore();
 
-      // Draw dashed IKEA assembly guides when exploded
-      if (explodeCurrent > 0.04) {
+      const faces = [];
+      const stone = [240, 238, 232];
+      const stoneInner = [224, 221, 214];
+      const charcoal = [44, 45, 49];
+      const slate = [66, 68, 74];
+      const filterWhite = [232, 232, 228];
+      const pcbGreen = [38, 86, 62];
+      const alumDial = [212, 214, 218];
+
+      // 4 Matte black silicone feet under base
+      const footY = -hh - 8 - spread * 0.9;
+      [[-hw + 38, -hd + 38], [hw - 38, -hd + 38], [-hw + 38, hd - 38], [hw - 38, hd - 38]].forEach(([fx, fz]) => {
+        addCyl(faces, fx, footY, fz, 18, 16, 12, charcoal);
+      });
+
+      // Base plate (D)
+      addBox(faces, 0, -hh + t / 2 - spread * 0.85, 0, w, t, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
+
+      // Internal controller board mounted on base standoffs
+      addBox(faces, 0, -hh + t + 14 - spread * 0.45, 0, Math.min(w * 0.34, 140), 10, Math.min(d * 0.34, 100), pcbGreen, { stroke: "rgba(24,24,27,0.35)" });
+      addBox(faces, -12, -hh + t + 21 - spread * 0.45, 4, 28, 6, 28, charcoal);
+
+      // Back panel
+      addBox(faces, 0, 0, -hd + t / 2 - spread * 0.85, w, h, t, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
+
+      // Left & Right side structural walls + vertical precision louver slats + recessed filter bays
+      [-1, 1].forEach((side) => {
+        const sx = side * (hw - t / 2 + spread * 0.72);
+        // Outer perimeter frame of side panel
+        const borderH = 34, borderD = 32;
+        addBox(faces, sx, hh - borderH / 2, 0, t, borderH, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
+        addBox(faces, sx, -hh + borderH / 2, 0, t, borderH, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
+        addBox(faces, sx, 0, -hd + borderD / 2, t, h - borderH * 2, borderD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
+        addBox(faces, sx, 0, hd - borderD / 2, t, h - borderH * 2, borderD, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
+
+        if (hasSidePanels) {
+          // Vertical louver bars across the intake window
+          const louverCount = 7;
+          const spanD = d - borderD * 2 - 14;
+          for (let i = 0; i < louverCount; i++) {
+            const lz = -spanD / 2 + (i / (louverCount - 1)) * spanD;
+            addBox(faces, sx, 0, lz, t * 0.85, h - borderH * 2, 10, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.14)" });
+          }
+          // Recessed pleated HEPA filter cartridge with charcoal foam gasket frame (slides outward further in Exploded view!)
+          const fx = side * (hw - t - 22 + spread * 1.55);
+          const fh = h - borderH * 2 - 12;
+          const fd = d - borderD * 2 - 10;
+          addBox(faces, fx, 0, 0, 32, fh, fd, charcoal, { stroke: "rgba(24,24,27,0.35)" });
+          addBox(faces, fx + side * 4, 0, 0, 26, fh - 16, fd - 16, filterWhite, { stroke: "rgba(24,24,27,0.18)" });
+        } else {
+          addBox(faces, sx, 0, 0, t, h - borderH * 2, d - borderD * 2, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.15)" });
+        }
+      });
+
+      // Front magnetic tool-free service door (clean uninterrupted powder-coated panel with hairline shadow gap)
+      addBox(faces, 0, 0, hd - t / 2 + spread * 1.1, w - 12, h - 12, t, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.22)", strokeW: 0.9 });
+
+      // Top aluminum frame collar + flush dark OLED strip + machined satin-aluminum rotary control dial
+      const topY = hh - t / 2 + spread * 0.72;
+      addBox(faces, 0, topY, 0, w, t, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
+      // Flush front-top dark OLED status bezel + rotary dial
+      const bezelZ = hd - 34;
+      addBox(faces, -20, topY + t / 2 + 1.5, bezelZ, w * 0.62, 3, 24, charcoal);
+      addCyl(faces, hw - 48, topY + t / 2 + 8, bezelZ, 16, 14, 16, alumDial, { stroke: "rgba(24,24,27,0.3)" });
+
+      // Internal fan array deck (6 matte black fans with hubs) + dark charcoal linear exhaust louver grille hovering above
+      const deckW = w - 64, deckD = d - 94, deckZ = -18;
+      const fanY = hh + spread * 1.15;
+      addBox(faces, 0, fanY - 14, deckZ, deckW, 18, deckD, charcoal, { alpha: xray ? 0.65 : 1 });
+
+      if (fanCount >= 2 && fanDia > 0) {
+        let rows = 1;
+        for (let r = 1; r <= Math.floor(Math.sqrt(fanCount)); r++) {
+          if (fanCount % r === 0) rows = r;
+        }
+        const cols = fanCount / rows;
+        const stepX = deckW / cols;
+        const stepZ = deckD / rows;
+        const hubR = Math.min(stepX, stepZ) * 0.22;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const fx = -deckW / 2 + (c + 0.5) * stepX;
+            const fz = deckZ - deckD / 2 + (r + 0.5) * stepZ;
+            addCyl(faces, fx, fanY - 6, fz, hubR * 1.9, 14, 14, slate);
+            addCyl(faces, fx, fanY - 3, fz, hubR * 0.7, 16, 12, charcoal);
+          }
+        }
+      }
+
+      // Protective dark charcoal slatted top exhaust louver grille
+      const grilleY = hh + 4 + spread * 1.68;
+      const barCount = 9;
+      for (let i = 0; i < barCount; i++) {
+        const bz = deckZ - deckD / 2 + 8 + (i / (barCount - 1)) * (deckD - 16);
+        addBox(faces, 0, grilleY, bz, deckW - 6, 4, 5, charcoal);
+      }
+      addBox(faces, -deckW / 2 + 4, grilleY, deckZ, 8, 5, deckD, charcoal);
+      addBox(faces, deckW / 2 - 4, grilleY, deckZ, 8, 5, deckD, charcoal);
+
+      // Subtle dashed IKEA guide lines when exploded
+      if (explodeCurrent > 0.06) {
         ctx.save();
         ctx.setLineDash([4, 4]);
-        ctx.strokeStyle = "#a1a1aa";
-        ctx.lineWidth = 1.1;
-        panels.forEach((p) => {
-          const a = project3D(...p.guideFrom, scale, cx, cy);
-          const b = project3D(...p.guideTo, scale, cx, cy);
+        ctx.strokeStyle = "rgba(113,113,122,0.55)";
+        ctx.lineWidth = 1.0;
+        const guides = [
+          [[0, hh, deckZ], [0, grilleY, deckZ]],
+          [[-hw, 0, 0], [-hw - spread * 1.55, 0, 0]],
+          [[hw, 0, 0], [hw + spread * 1.55, 0, 0]],
+          [[0, 0, hd], [0, 0, hd + spread * 1.1]],
+        ];
+        guides.forEach(([p0, p1]) => {
+          const r0 = rotPt(...p0), r1 = rotPt(...p1);
           ctx.beginPath();
-          ctx.moveTo(a[0], a[1]);
-          ctx.lineTo(b[0], b[1]);
+          ctx.moveTo(cx + r0[0] * scale, cy - r0[1] * scale);
+          ctx.lineTo(cx + r1[0] * scale, cy - r1[1] * scale);
           ctx.stroke();
         });
         ctx.restore();
       }
 
-      // Draw each panel back-to-front
-      panels.forEach((p) => {
-        ctx.beginPath();
-        p.proj.forEach((pt, k) => (k === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1])));
-        ctx.closePath();
-        ctx.fillStyle = p.fill;
-        ctx.fill();
-        ctx.strokeStyle = "#18181b";
-        ctx.lineWidth = 1.45;
-        ctx.stroke();
+      // Project, back-face cull, Lambertian shade, and Z-sort all faces
+      const lightDir = [0.42, 0.74, 0.52]; // Top-front-right studio key light
+      const renderList = [];
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
 
-        // Top fan cutouts
-        if (p.topFansY !== undefined && fanCount >= 2 && fanDia > 0) {
-          let rows = 1;
-          for (let r = 1; r <= Math.floor(Math.sqrt(fanCount)); r++) {
-            if (fanCount % r === 0) rows = r;
-          }
-          const cols = fanCount / rows;
-          const rad = fanDia * 0.44;
-          for (let r = 0; r < rows; r++) {
-            for (let c = 0; c < cols; c++) {
-              const fx = -((cols - 1) * fanDia) / 2 + c * fanDia;
-              const fz = -((rows - 1) * fanDia) / 2 + r * fanDia;
-              ctx.beginPath();
-              for (let a = 0; a <= 24; a++) {
-                const ang = (a / 24) * Math.PI * 2;
-                const pt = project3D(fx + Math.cos(ang) * rad, p.topFansY, fz + Math.sin(ang) * rad, scale, cx, cy);
-                a === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1]);
-              }
-              ctx.strokeStyle = "#52525b";
-              ctx.lineWidth = 1.15;
-              ctx.stroke();
-            }
-          }
-        }
+      for (const f of faces) {
+        const rPts = f.pts.map(([x, y, z]) => rotPt(x, y, z));
+        // Compute face normal in camera space
+        const a = rPts[0], b = rPts[1], c = rPts[2];
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+        const nx = uy * vz - uz * vy;
+        const ny = uz * vx - ux * vz;
+        const nz = ux * vy - uy * vx;
+        const nLen = Math.hypot(nx, ny, nz) || 1;
+        // Back-face culling for solid opaque faces (viewer looks from +Z)
+        if (f.alpha >= 0.99 && nz < -0.02) continue;
 
-        // Side intake bay openings
-        if (p.sideBay !== undefined && hasSidePanels) {
-          const m = 26;
-          const bay = [
-            [p.sideBay, -hh + m, -hd + m], [p.sideBay, -hh + m, hd - m],
-            [p.sideBay, hh - m, hd - m], [p.sideBay, hh - m, -hd + m],
-          ].map(([x, y, z]) => project3D(x, y, z, scale, cx, cy));
-          ctx.beginPath();
-          bay.forEach((pt, k) => (k === 0 ? ctx.moveTo(pt[0], pt[1]) : ctx.lineTo(pt[0], pt[1])));
-          ctx.closePath();
-          ctx.setLineDash([4, 3]);
-          ctx.strokeStyle = "#71717a";
-          ctx.lineWidth = 1.1;
-          ctx.stroke();
-          ctx.setLineDash([]);
-        }
-      });
-
-      // Part letter callout bubbles when exploded, dimension labels when assembled
-      if (explodeCurrent > 0.35) {
-        const seen = new Set();
-        panels.forEach((p) => {
-          if (!p.labelPos || seen.has(p.id)) return;
-          seen.add(p.id);
-          const pt = project3D(...p.labelPos, scale, cx, cy);
-          ctx.beginPath();
-          ctx.arc(pt[0], pt[1], 11, 0, Math.PI * 2);
-          ctx.fillStyle = "#ffffff";
-          ctx.fill();
-          ctx.strokeStyle = "#18181b";
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.font = "700 11px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
-          ctx.fillStyle = "#18181b";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(p.id, pt[0], pt[1] + 0.5);
+        const nnx = nx / nLen, nny = ny / nLen, nnz = nz / nLen;
+        const dot = Math.max(0, nnx * lightDir[0] + nny * lightDir[1] + nnz * lightDir[2]);
+        const shade = 0.62 + 0.42 * dot;
+        const proj = rPts.map(([x, y, z]) => {
+          const sx = cx + x * scale, sy = cy - y * scale;
+          if (sx < minX) minX = sx;
+          if (sx > maxX) maxX = sx;
+          if (sy < minY) minY = sy;
+          if (sy > maxY) maxY = sy;
+          return [sx, sy];
         });
-        ctx.textAlign = "left";
-        ctx.textBaseline = "alphabetic";
-      } else {
-        ctx.font = "600 11.5px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+        const zAvg = rPts.reduce((s, p) => s + p[2], 0) / rPts.length;
+        renderList.push({
+          proj,
+          zAvg,
+          alpha: f.alpha,
+          fill: `rgba(${Math.min(255, Math.round(f.rgb[0] * shade))},${Math.min(255, Math.round(f.rgb[1] * shade))},${Math.min(255, Math.round(f.rgb[2] * shade))},${f.alpha})`,
+          stroke: f.stroke,
+          strokeW: f.strokeW,
+        });
+      }
+
+      renderList.sort((a, b) => a.zAvg - b.zAvg);
+      for (const item of renderList) {
+        ctx.beginPath();
+        item.proj.forEach(([px, py], k) => (k === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+        ctx.closePath();
+        ctx.fillStyle = item.fill;
+        ctx.fill();
+        if (item.stroke) {
+          ctx.strokeStyle = item.stroke;
+          ctx.lineWidth = item.strokeW;
+          ctx.stroke();
+        }
+      }
+
+      // Clean non-overlapping outer dimension lines placed strictly outside silhouette
+      if (explodeCurrent < 0.2 && isFinite(minX)) {
+        ctx.save();
+        ctx.strokeStyle = "#a1a1aa";
         ctx.fillStyle = "#52525b";
-        const midW = project3D(0, -hh - 26, hd + 20, scale, cx, cy);
-        const midD = project3D(hw + 28, -hh - 16, 0, scale, cx, cy);
-        const midH = project3D(-hw - 38, 0, hd, scale, cx, cy);
-        ctx.fillText(`${w} mm`, midW[0] - 22, midW[1]);
-        ctx.fillText(`${d} mm`, midD[0] - 10, midD[1]);
-        ctx.fillText(`${h} mm`, midH[0] - 26, midH[1]);
+        ctx.lineWidth = 1;
+        ctx.font = "600 11px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+
+        // Height dimension cleanly to the left of the silhouette
+        const hx = Math.max(58, minX - 24);
+        ctx.beginPath();
+        ctx.moveTo(hx, minY + 10);
+        ctx.lineTo(hx, maxY - 10);
+        ctx.moveTo(hx - 4, minY + 10);
+        ctx.lineTo(hx + 4, minY + 10);
+        ctx.moveTo(hx - 4, maxY - 10);
+        ctx.lineTo(hx + 4, maxY - 10);
+        ctx.stroke();
+        ctx.textAlign = "right";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${h} mm`, hx - 8, (minY + maxY) / 2);
+
+        // Width & Depth cleanly below silhouette
+        const by = Math.min(H - 18, maxY + 20);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`${w} mm wide × ${d} mm deep`, (minX + maxX) / 2, by);
+        ctx.restore();
       }
     };
 
@@ -1178,18 +1402,35 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       draw3D();
       requestAnimationFrame(animateExplode);
     };
-    document.getElementById("btn-assembled").addEventListener("click", () => {
-      document.getElementById("btn-assembled").classList.add("active");
-      document.getElementById("btn-exploded").classList.remove("active");
-      explodeTarget = 0;
-      animateExplode();
-    });
-    document.getElementById("btn-exploded").addEventListener("click", () => {
-      document.getElementById("btn-exploded").classList.add("active");
-      document.getElementById("btn-assembled").classList.remove("active");
-      explodeTarget = 1;
-      animateExplode();
-    });
+
+    const setViewerMode = (mode) => {
+      viewMode = mode;
+      document.querySelectorAll("#viewer-controls .view-pill").forEach((b) => b.classList.remove("active"));
+      const btn = document.getElementById("btn-" + mode);
+      if (btn) btn.classList.add("active");
+      if (mode === "illustrated" && ASSETS.exploded_render) {
+        canvas.style.display = "none";
+        explodedImg.src = ASSETS.exploded_render;
+        explodedImg.classList.add("show");
+        viewerCaption.textContent = "Exploded industrial-design assembly illustration · Switch to Studio 3D or Exploded 3D to rotate interactively";
+      } else {
+        explodedImg.classList.remove("show");
+        canvas.style.display = "block";
+        explodeTarget = mode === "exploded" ? 1 : 0;
+        viewerCaption.textContent = "Drag to rotate · Solid shaded industrial design preview · Dimensions in millimeters";
+        animateExplode();
+      }
+    };
+
+    document.getElementById("btn-studio").addEventListener("click", () => setViewerMode("studio"));
+    document.getElementById("btn-exploded").addEventListener("click", () => setViewerMode("exploded"));
+    document.getElementById("btn-xray").addEventListener("click", () => setViewerMode("xray"));
+
+    if (ASSETS.exploded_render) {
+      const illusBtn = document.getElementById("btn-illustrated");
+      illusBtn.style.display = "inline-block";
+      illusBtn.addEventListener("click", () => setViewerMode("illustrated"));
+    }
 
     let dragging = false, lastX = 0, lastY = 0;
     canvas.addEventListener("pointerdown", (e) => { dragging = true; lastX = e.clientX; lastY = e.clientY; });
@@ -1197,7 +1438,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     window.addEventListener("pointermove", (e) => {
       if (!dragging) return;
       yaw += (e.clientX - lastX) * 0.01;
-      pitch = Math.max(-1.1, Math.min(1.1, pitch + (e.clientY - lastY) * 0.01));
+      pitch = Math.max(-1.05, Math.min(1.05, pitch + (e.clientY - lastY) * 0.01));
       lastX = e.clientX;
       lastY = e.clientY;
       draw3D();
@@ -1572,7 +1813,11 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 """
 
 
-def render_dashboard_html(project: PhysicalProject) -> str:
+def render_dashboard_html(
+    project: PhysicalProject,
+    workspace: Path | None = None,
+    asset_url_prefix: str = "",
+) -> str:
     """Render a minimalist, IKEA-style visual build manual with secondary engineering proof."""
     gates = evaluate_stage_gates(project)
     analysis = run_full_analysis(project)
@@ -1587,6 +1832,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
         "project": project.to_dict(),
         "gates": gates,
         "analysis": analysis,
+        "visual_assets": discover_visual_assets(workspace, url_prefix=asset_url_prefix),
         "buy_links": {
             b.item: build_supplier_url(b.item, b.specification, b.sourcing_channel)
             for b in project.bom
@@ -1605,7 +1851,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
 def export_dashboard_html(project: PhysicalProject, output_path: str | Path) -> Path:
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(render_dashboard_html(project), encoding="utf-8")
+    out.write_text(render_dashboard_html(project, workspace=out.parent), encoding="utf-8")
     return out
 
 
@@ -1691,7 +1937,13 @@ def serve_dashboard(
 
             if self.path in ("/", "/index.html"):
                 if len(projects) == 1:
-                    body = render_dashboard_html(load_project(projects[0])).encode("utf-8")
+                    pf = projects[0]
+                    proj = load_project(pf)
+                    body = render_dashboard_html(
+                        proj,
+                        workspace=pf.parent,
+                        asset_url_prefix=f"/assets/{proj.project_name}/",
+                    ).encode("utf-8")
                 else:
                     body = render_library_index_html(projects).encode("utf-8")
                 self._send(200, "text/html; charset=utf-8", body)
@@ -1701,9 +1953,25 @@ def serve_dashboard(
                 slug = self.path.split("/project/", 1)[1].strip("/")
                 pf = by_name.get(slug)
                 if pf:
-                    body = render_dashboard_html(load_project(pf)).encode("utf-8")
+                    proj = load_project(pf)
+                    body = render_dashboard_html(
+                        proj,
+                        workspace=pf.parent,
+                        asset_url_prefix=f"/assets/{proj.project_name}/",
+                    ).encode("utf-8")
                     self._send(200, "text/html; charset=utf-8", body)
                     return
+
+            if self.path.startswith("/assets/"):
+                rest = urllib.parse.unquote(self.path.split("/assets/", 1)[1])
+                parts = rest.split("/", 1)
+                if len(parts) == 2 and parts[0] in by_name:
+                    ws = by_name[parts[0]].parent.resolve()
+                    cand = (ws / parts[1]).resolve()
+                    mime = _ALLOWED_ASSET_MIME.get(cand.suffix.lower())
+                    if mime and cand.is_file() and cand.is_relative_to(ws):
+                        self._send(200, mime, cand.read_bytes())
+                        return
 
             if self.path == "/api/project" and projects:
                 proj = load_project(projects[0])

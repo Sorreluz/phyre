@@ -56,7 +56,8 @@ Drive every software, file-generation, and sourcing step automatically without a
    - **Parts sourcing:** Check in-stock availability for every item in the parts list, swap drop-in equivalents if unavailable, and stage supplier shopping carts using your available browser or ordering tools—pause ONLY for the human to approve payment checkout.
    - **Enclosure fabrication:** Expand `cad_starter.py` with fastener holes, component cutouts, and gasket flanges, export fabrication cut files if a 3D engine is installed, and stage a fabrication quote for human checkout approval.
    - **Electronics & controller program:** Expand `wiring_guide.csv` into a complete pin-mapped circuit layout and complete `firmware_starter.cpp` with real sensor drivers and safety lockouts; upload directly once the human connects the board by cable.
-   - **Visual human guide:** Launch `phyre ui <workspace>` so the human has the clean, visual IKEA-style Build Manual (exploded 3D frame, mechanical placement drawings, wiring diagram, power-on sequence, and desk checklist).
+   - **Industrial design visuals:** When image-generation or rendering tools are available, generate a clean studio concept render (`renders/concept_render.png` or `.jpg`) and an exploded assembly illustration (`renders/exploded_render.png` or `.jpg`) matching the exact verified enclosure dimensions and components; the Build Manual displays them automatically alongside the shaded interactive 3D viewer.
+   - **Visual human guide:** Launch `phyre ui <workspace>` so the human has the clean, visual IKEA-style Build Manual (studio concept render, shaded interactive 3D and exploded assembly views, mechanical placement drawings, wiring diagram, power-on sequence, and desk checklist).
    - **Revision 2 iteration:** Once the human reports measured bench results, record the verified measurements in `project.json`, re-run `phyre_analyze_project`, and recompile updated build files.
 
 ## Output Discipline
