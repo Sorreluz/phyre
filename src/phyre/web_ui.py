@@ -20,10 +20,21 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     gates = evaluate_stage_gates(project)
     analysis = run_full_analysis(project)
 
+    from .generators import (
+        build_wiring_rows,
+        render_cad_starter_script,
+        render_firmware_starter_cpp,
+    )
+
     payload = {
         "project": project.to_dict(),
         "gates": gates,
         "analysis": analysis,
+        "build_files": {
+            "wiring_rows": build_wiring_rows(project),
+            "firmware_cpp": render_firmware_starter_cpp(project),
+            "cad_python": render_cad_starter_script(project),
+        },
     }
     safe_json = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
     title = html.escape(f"{project.target_product_name} — PhyRE Technical Brief")
@@ -371,6 +382,23 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       font-size: 0.76rem;
       color: var(--ink-2);
     }}
+    .code-head {{
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 16px 0 6px;
+    }}
+    .copy-btn {{
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 10px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--ink-2);
+      cursor: pointer;
+    }}
+    .copy-btn:hover {{ border-color: var(--ink); color: var(--ink); }}
     .unknown-list {{
       margin: 0;
       padding-left: 18px;
@@ -485,6 +513,26 @@ def render_dashboard_html(project: PhysicalProject) -> str:
         <div class="details-body">
           <input id="bom-search" class="search-input" placeholder="Filter by part, subsystem, or supplier" />
           <div class="table-wrap"><table id="bom-table"></table></div>
+        </div>
+      </details>
+
+      <details>
+        <summary><span>Prototype build files (wiring guide, controller code &amp; 3D geometry)</span></summary>
+        <div class="details-body">
+          <div class="col-label" style="margin-bottom:8px;">Pin-by-Pin Wiring Guide</div>
+          <div class="table-wrap"><table id="wiring-table"></table></div>
+
+          <div class="code-head">
+            <div class="col-label" style="margin:0;">Starter Microcontroller Code (firmware_starter.cpp)</div>
+            <button class="copy-btn" type="button" data-copy="firmware-code">Copy code</button>
+          </div>
+          <pre class="diagram" id="firmware-code"></pre>
+
+          <div class="code-head">
+            <div class="col-label" style="margin:0;">Starter 3D Enclosure Script (cad_starter.py)</div>
+            <button class="copy-btn" type="button" data-copy="cad-code">Copy script</button>
+          </div>
+          <pre class="diagram" id="cad-code"></pre>
         </div>
       </details>
 
@@ -732,6 +780,34 @@ def render_dashboard_html(project: PhysicalProject) -> str:
     }};
     renderBom();
     document.getElementById("bom-search").addEventListener("input", (e) => renderBom(e.target.value));
+
+    const BF = DATA.build_files || {{ wiring_rows: [], firmware_cpp: "", cad_python: "" }};
+    document.getElementById("wiring-table").innerHTML = `
+      <thead><tr><th>Component</th><th>Power Rail</th><th>Signal Connection</th><th>Notes</th></tr></thead>
+      <tbody>
+        ${{(BF.wiring_rows || []).map((r) => `
+          <tr>
+            <td><strong>${{esc(r.component)}}</strong></td>
+            <td>${{esc(r.power_rail)}}</td>
+            <td>${{esc(r.signal_interface)}}</td>
+            <td style="color:var(--muted);">${{esc(r.notes)}}</td>
+          </tr>
+        `).join("")}}
+      </tbody>
+    `;
+    document.getElementById("firmware-code").textContent = BF.firmware_cpp || "";
+    document.getElementById("cad-code").textContent = BF.cad_python || "";
+    document.querySelectorAll(".copy-btn").forEach((btn) => {{
+      btn.addEventListener("click", async () => {{
+        const targetEl = document.getElementById(btn.dataset.copy);
+        try {{
+          await navigator.clipboard.writeText(targetEl.textContent);
+          const orig = btn.textContent;
+          btn.textContent = "Copied";
+          setTimeout(() => (btn.textContent = orig), 1400);
+        }} catch (_) {{}}
+      }});
+    }});
 
     const unknowns = (P.products || []).flatMap((p) => (p.unknowns || []).map((u) => `<li><strong>${{esc(p.name)}}:</strong> ${{esc(u)}}</li>`));
     document.getElementById("unknowns-list").innerHTML = unknowns.join("") || "<li>None logged.</li>";

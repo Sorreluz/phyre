@@ -337,13 +337,9 @@ if __name__ == "__main__":
 '''
 
 
-def render_wiring_guide_csv(project: PhysicalProject) -> str:
-    """Generate a starter bench-prototype wiring table from electronic, sensor, and actuator parts."""
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(
-        ["Component", "Subsystem", "Power_Rail", "Signal_Interface", "Prototype_Notes"]
-    )
+def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
+    """Build structured bench-prototype wiring rows from electronic, sensor, and actuator parts."""
+    rows: list[dict[str, str]] = []
     for b in project.bom:
         sub = b.subsystem.lower()
         text = f"{b.item} {b.specification}".lower()
@@ -352,18 +348,40 @@ def render_wiring_guide_csv(project: PhysicalProject) -> str:
         ):
             continue
         if any(k in text for k in ("adapter", "power supply", "psu")):
-            rail, sig = "Main DC Input", "Power Input -> Main Bus & Buck Regulator"
+            rail, sig = "Main Direct-Current Input", "Power Input to Main Bus and Voltage Regulator"
         elif any(k in text for k in ("fan", "pump", "solenoid", "valve", "uv")):
-            rail, sig = "Main DC Bus (12V/24V)", "Controlled via MOSFET / Speed Control Pin + Tach or Current Sense"
+            rail, sig = "Main Direct-Current Bus (12V/24V)", "Transistor Switch / Speed Control Pin + Speed or Current Sense"
         elif any(k in text for k in ("oled", "display", "rotary", "encoder")):
-            rail, sig = "3.3V Logic Rail", "Two-Wire Serial Bus + Push-Button Interrupt"
+            rail, sig = "3.3-Volt Logic Rail", "Two-Wire Serial Bus + Push-Button Input"
         elif any(k in text for k in ("sensor", "probe", "load cell", "flow", "pressure")):
-            rail, sig = "3.3V or 5V Regulated", "Serial / Analog / Digital Sensor Pin"
+            rail, sig = "3.3-Volt or 5-Volt Regulated", "Serial, Analog, or Digital Sensor Input"
         elif any(k in text for k in ("esp32", "mcu", "controller", "pcb", "pcba")):
-            rail, sig = "3.3V Regulated", "Central Microcontroller Hub"
+            rail, sig = "3.3-Volt Regulated", "Central Microcontroller Board"
         else:
-            rail, sig = "Verify Datasheet", "Check Component Interface"
-        writer.writerow([b.item, b.subsystem, rail, sig, b.specification])
+            rail, sig = "Check Part Sheet", "Verify Pinout on Component Sheet"
+        rows.append(
+            {
+                "component": b.item,
+                "subsystem": b.subsystem,
+                "power_rail": rail,
+                "signal_interface": sig,
+                "notes": b.specification,
+            }
+        )
+    return rows
+
+
+def render_wiring_guide_csv(project: PhysicalProject) -> str:
+    """Generate a starter bench-prototype wiring table from electronic, sensor, and actuator parts."""
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        ["Component", "Subsystem", "Power_Rail", "Signal_Interface", "Prototype_Notes"]
+    )
+    for r in build_wiring_rows(project):
+        writer.writerow(
+            [r["component"], r["subsystem"], r["power_rail"], r["signal_interface"], r["notes"]]
+        )
     return buf.getvalue()
 
 
