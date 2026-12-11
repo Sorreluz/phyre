@@ -136,5 +136,4 @@ PYTHONPATH=src python3 -m phyre check . --strict
 - [CHANGELOG.md](CHANGELOG.md) — Release history
 - [DISCLAIMER.md](DISCLAIMER.md) — Clean-room scope, physical safety, and non-legal-advice notice
 - [SECURITY.md](SECURITY.md) — Vulnerability and compliance reporting
-- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Community standards
 - [LICENSE](LICENSE) — MIT License

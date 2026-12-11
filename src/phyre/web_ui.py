@@ -51,7 +51,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       --red-bg: #fef2f2;
     }}
     * {{ box-sizing: border-box; }}
-    html {{ scroll-behavior: smooth; }}
+    html {{ scroll-behavior: smooth; scroll-padding-top: 72px; }}
     body {{
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
@@ -169,6 +169,7 @@ def render_dashboard_html(project: PhysicalProject) -> str:
       padding-top: 40px;
       margin-top: 40px;
       border-top: 1px solid var(--border);
+      scroll-margin-top: 72px;
     }}
     section:first-of-type {{
       padding-top: 0;
