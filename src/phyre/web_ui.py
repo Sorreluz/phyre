@@ -278,9 +278,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     .hero-showcase img {
       display: block;
       width: 100%;
-      max-height: 460px;
-      object-fit: cover;
-      background: #f5f5f3;
+      max-height: 520px;
+      object-fit: contain;
+      background: #f4f3ef;
     }
     .hero-caption {
       display: flex;
