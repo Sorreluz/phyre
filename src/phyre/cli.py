@@ -145,11 +145,18 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     print(f"    Target Retail: ${bom['target_retail_usd']:.2f} | Parts Margin @1k: {bom['gross_margin_1k_pct']}% | Parts Margin @10k: {bom['gross_margin_10k_pct']}%")
     print(f"    Verdict: {bom['channel_verdict']}")
 
-    print("\n[5] Automated Physical Sanity Check (Geometry, Airflow & Power)")
+    print("\n[5] Automated Physical & Interface Verification (Geometry, Power, Mating & Code)")
     status_label = "PASSED" if ps.get("passed", True) else "FAILED"
-    print(f"    Status: {status_label} ({ps.get('error_count', 0)} errors, {ps.get('warning_count', 0)} warnings)")
+    print(f"    Physical & Mating: {status_label} ({ps.get('error_count', 0)} errors, {ps.get('warning_count', 0)} warnings)")
     for issue in ps.get("issues", []):
         print(f"    [{issue['severity']}] {issue['component']}: {issue['message']}")
+    cv = report.get("code_verification") or {}
+    if cv:
+        cad_ok = "PASSED" if cv.get("cad_script", {}).get("passed") else "FAILED"
+        fw_ok = "PASSED" if cv.get("firmware_cpp", {}).get("passed") else "FAILED"
+        fw_comp = cv.get("firmware_cpp", {}).get("compiler") or "structural"
+        print(f"    Enclosure Script:  {cad_ok} ({cv.get('cad_script', {}).get('mode', 'ast')}, archetype={cv.get('cad_script', {}).get('archetype', 'unknown')})")
+        print(f"    Firmware C++:      {fw_ok} ({cv.get('firmware_cpp', {}).get('mode', 'structural')}, compiler={fw_comp})")
     return 0
 
 

@@ -14,6 +14,7 @@ from .models import (
     normalize_build_goal,
 )
 from .physics import run_physical_sanity_checks
+from .verification import verify_generated_artifacts
 
 
 def calculate_idiot_index(
@@ -237,6 +238,7 @@ def run_full_analysis(project: PhysicalProject) -> dict[str, Any]:
 
     bom_econ = analyze_bom_economics(project.bom, project.target_retail_usd)
     sanity = run_physical_sanity_checks(project)
+    code_verif = verify_generated_artifacts(project)
     goal = normalize_build_goal(project.build_goal)
     profile = BUILD_GOAL_PROFILES[goal]
     landed_1k = (
@@ -272,4 +274,5 @@ def run_full_analysis(project: PhysicalProject) -> dict[str, Any]:
         "chestertons_fence_red_team": analyze_red_team_chestertons_fence(project),
         "bom_economics": bom_econ,
         "physical_sanity": sanity,
+        "code_verification": code_verif,
     }

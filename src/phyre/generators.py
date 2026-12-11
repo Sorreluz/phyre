@@ -303,8 +303,11 @@ def _detect_cad_features(project: PhysicalProject) -> dict[str, object]:
         b.proto_qty >= 2 and any(k in f"{b.item} {b.specification}".lower() for k in ("filter", "panel"))
         for b in project.bom
     )
-    is_water = fan_count == 0 and any(
-        k in low for k in ("osmosis", "water", "carafe", "pump", "espresso", "coffee", "fluid")
+    is_rotary_dry = any(k in low for k in ("burr", "grinder", "spindle", "lathe", "mill"))
+    is_water = (
+        fan_count == 0
+        and not is_rotary_dry
+        and any(k in low for k in ("osmosis", "water", "carafe", "pump", "espresso", "fluid", "reservoir"))
     )
     return {
         "archetype": "air_fan_enclosure" if fan_count >= 2 else ("water_dispenser_enclosure" if is_water else "generic_shell"),

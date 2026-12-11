@@ -8,6 +8,7 @@ from typing import Any
 from .models import Confidence
 from .physics import run_physical_sanity_checks
 from .pipeline import PROJECT_FILENAME, evaluate_stage_gates, load_project
+from .verification import verify_generated_artifacts
 
 # File extensions forbidden in clean-room public OSINT repositories:
 # blocks copyrighted PDF manuals, third-party binary CAD exports, PCB Gerbers, and firmware dumps.
@@ -94,6 +95,12 @@ def check_project_provenance(
         if issue["severity"] == "ERROR":
             errors.append(f"Physical sanity error ({issue['check']}): {issue['message']}")
 
+    code_verif = verify_generated_artifacts(project)
+    for err in code_verif["cad_script"]["errors"]:
+        errors.append(f"Generated enclosure script error: {err}")
+    for err in code_verif["firmware_cpp"]["errors"]:
+        errors.append(f"Generated firmware compile error: {err}")
+
     return {
         "project": project.project_name,
         "path": str(project_path),
@@ -103,6 +110,7 @@ def check_project_provenance(
         "missing_sources": missing_sources,
         "physical_errors": physics["error_count"],
         "physical_warnings": physics["warning_count"],
+        "code_verification": code_verif,
         "errors": errors,
     }
 

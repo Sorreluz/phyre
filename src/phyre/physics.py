@@ -19,6 +19,22 @@ _SEARCH_URL_RE = re.compile(
     r"(google\.com/search|/s\?k=|/result\?keywords=|/products/filter/|/search\?q=|/c/\?q=)",
     re.IGNORECASE,
 )
+_VOLT_RANGE_RE = re.compile(r"\b(\d{1,3}(?:\.\d+)?)\s*[-–to]+\s*(\d{1,3}(?:\.\d+)?)\s*V(?:DC|AC)?\b", re.IGNORECASE)
+_VOLT_SINGLE_RE = re.compile(r"\b(\d{1,3}(?:\.\d+)?)\s*V(AC|DC)?\b", re.IGNORECASE)
+_AC_HINT_RE = re.compile(r"\b\d{1,3}\s*v\s*ac\b|24vac|120vac|230vac|110vac", re.IGNORECASE)
+_FRAC_PORT_RE = re.compile(
+    r"\b(1/8|1/4|3/8|1/2|5/16)\s*(?:-?\s*in(?:ch)?|\"|”)?\s*(?:od|id|qc|quick[- ]?connect|push[- ]?fit|port|ports|barb|npt|fpt|mpt|tubing|tube|fitting)",
+    re.IGNORECASE,
+)
+_MM_PORT_RE = re.compile(
+    r"\b(4|6|8|10|12)\s*mm\s*(?:od|id|push[- ]?fit|port|ports|barb|tubing|tube|hose|fitting)",
+    re.IGNORECASE,
+)
+_PART_CODE_RE = re.compile(r"^([PC]\d{1,3})\b", re.IGNORECASE)
+_FASTENER_CALLOUT_RE = re.compile(
+    r"\b(M[2-8]\s*(?:screw|bolt|nut|standoff|bolt|hex|socket|machine)?|screws?|bolts?|standoffs?|grommets?|zip\s*ties?|cable\s*ties?)\b",
+    re.IGNORECASE,
+)
 
 
 def is_direct_product_url(url: str) -> bool:
@@ -299,9 +315,280 @@ def estimate_landed_factory_cost(mass_1k_parts_usd: float) -> dict[str, float]:
     }
 
 
+def _extract_voltages(text: str) -> tuple[list[float], list[tuple[float, float]], bool]:
+    """Return (point_voltages, voltage_ranges, is_explicit_ac) from a part description."""
+    is_ac = bool(_AC_HINT_RE.search(text))
+    ranges: list[tuple[float, float]] = []
+    # Strip AC mains input strings like "100-240VAC" or "90-264V AC" when reading DC supply specs
+    cleaned = re.sub(r"\b(?:85|90|100|110|115|120)\s*[-–/]\s*(?:220|230|240|264)\s*V(?:\s*AC)?\b", "", text, flags=re.IGNORECASE)
+    for m in _VOLT_RANGE_RE.finditer(cleaned):
+        lo, hi = float(m.group(1)), float(m.group(2))
+        if 1.0 <= lo <= hi <= 100.0:
+            ranges.append((lo, hi))
+    points: list[float] = []
+    for m in _VOLT_SINGLE_RE.finditer(cleaned):
+        val = float(m.group(1))
+        kind = (m.group(2) or "").upper()
+        if kind == "AC" and val <= 60.0:
+            is_ac = True
+        if 1.0 <= val <= 100.0:
+            points.append(val)
+    return points, ranges, is_ac
+
+
+def _extract_fluid_ports(text: str) -> set[str]:
+    """Extract normalized fluid tubing/port diameter tokens (e.g. '1/4-in', '3/8-in', '8mm')."""
+    ports: set[str] = set()
+    for m in _FRAC_PORT_RE.finditer(text):
+        ports.add(f"{m.group(1)}-in")
+    for m in _MM_PORT_RE.finditer(text):
+        ports.add(f"{m.group(1)}mm")
+    return ports
+
+
+def check_interface_mating(project: PhysicalProject) -> list[dict[str, Any]]:
+    """Verify electrical voltage compatibility, fluid port matching, module part cross-refs, and fasteners."""
+    issues: list[dict[str, Any]] = []
+    if not project.bom:
+        return issues
+
+    # 1. Voltage interface matching (DC vs AC, and power-rail compatibility across loads)
+    psu_voltages: set[float] = set()
+    psu_is_ac_only = False
+    regulated_rails: set[float] = set()
+    has_logic_regulator = False
+
+    for item in project.bom:
+        text = f"{item.item} {item.specification}"
+        low = text.lower()
+        pts, rngs, _ = _extract_voltages(text)
+        if any(k in low for k in ("power supply", "adapter", "psu", "power brick", "desktop supply", "battery pack")):
+            for v in pts:
+                if v not in (110.0, 115.0, 120.0, 220.0, 230.0, 240.0):
+                    psu_voltages.add(v)
+            if "vac" in low and "vdc" not in low and "dc" not in low:
+                psu_is_ac_only = True
+        if any(k in low for k in ("buck", "step-down", "step down", "regulator", "dc-dc", "converter", "driver board", "carrier board", "esp32", "controller", "mcu")):
+            has_logic_regulator = True
+            regulated_rails.update({3.3, 5.0})
+            for v in pts:
+                if v in (3.3, 5.0, 12.0, 24.0):
+                    regulated_rails.add(v)
+            for lo, hi in rngs:
+                for std in (3.3, 5.0, 12.0, 24.0):
+                    if lo <= std <= hi:
+                        regulated_rails.add(std)
+
+    if psu_voltages:
+        available_dc = set(psu_voltages) | (regulated_rails if has_logic_regulator else set())
+        for item in project.bom:
+            text = f"{item.item} {item.specification}"
+            url_text = item.order_url or ""
+            low = text.lower()
+            if any(k in low for k in ("power supply", "adapter", "psu", "power brick", "desktop supply", "controller", "esp32", "mcu", "driver board", "carrier board")):
+                continue
+            if not any(k in low for k in ("pump", "solenoid", "valve", "fan", "motor", "heater", "uv", "esc", "driver", "actuator")):
+                continue
+            pts, rngs, is_ac_spec = _extract_voltages(text)
+            is_ac_url = bool(_AC_HINT_RE.search(url_text))
+            if (is_ac_spec or is_ac_url) and not psu_is_ac_only:
+                where = "specification" if is_ac_spec else "linked supplier product page URL"
+                issues.append(
+                    {
+                        "check": "voltage_interface_match",
+                        "severity": "ERROR",
+                        "component": item.item,
+                        "message": (
+                            f"AC-rated load detected in {where} while the power supply delivers DC "
+                            f"({', '.join(f'{v:g}V' for v in sorted(psu_voltages))}). "
+                            "Replace with a matching DC-rated component."
+                        ),
+                    }
+                )
+                continue
+
+            # Check if declared operating voltage fits any available DC rail or range
+            if pts or rngs:
+                compatible = False
+                for lo, hi in rngs:
+                    if any(lo <= avail <= hi for avail in available_dc):
+                        compatible = True
+                for v in pts:
+                    if any(abs(v - avail) <= 1.0 for avail in available_dc):
+                        compatible = True
+                if not compatible:
+                    declared = ", ".join(
+                        [f"{v:g}V" for v in sorted(set(pts))]
+                        + [f"{lo:g}-{hi:g}V" for lo, hi in rngs]
+                    )
+                    avail_str = ", ".join(f"{v:g}V" for v in sorted(available_dc))
+                    issues.append(
+                        {
+                            "check": "voltage_interface_match",
+                            "severity": "ERROR",
+                            "component": item.item,
+                            "message": (
+                                f"Load voltage ({declared}) does not match declared DC power rails "
+                                f"({avail_str}). Add a matching voltage regulator or align component ratings."
+                            ),
+                        }
+                    )
+
+    # 2. Fluid / plumbing port compatibility check
+    all_text_low = " ".join(f"{b.subsystem} {b.item} {b.specification}" for b in project.bom).lower()
+    has_adapter = any(
+        any(k in f"{b.item} {b.specification}".lower() for k in ("reducer", "bushing", "fitting adapter", "port adapter", "thread adapter", "hose adapter", "barb adapter", "union reducer"))
+        or (
+            b.subsystem.lower() in ("fluidics", "hydraulics", "plumbing")
+            and "adapter" in f"{b.item} {b.specification}".lower()
+        )
+        for b in project.bom
+    )
+    fluid_ports_by_item: list[tuple[str, set[str]]] = []
+    for item in project.bom:
+        sub = item.subsystem.lower()
+        text = f"{item.item} {item.specification}"
+        low = text.lower()
+        is_fluid_part = sub in ("fluidics", "hydraulics", "plumbing") or any(
+            k in low for k in ("tubing", "hose", "push-fit", "quick-connect", "diaphragm pump", "solenoid valve", "membrane", "calcite", "remineralizer")
+        )
+        if not is_fluid_part:
+            continue
+        ports = _extract_fluid_ports(text)
+        if ports:
+            fluid_ports_by_item.append((item.item, ports))
+
+    if len(fluid_ports_by_item) >= 2 and not has_adapter:
+        all_ports = {p for _, ps in fluid_ports_by_item for p in ps}
+        if len(all_ports) > 1:
+            summary = "; ".join(f"{name}: {', '.join(sorted(ps))}" for name, ps in fluid_ports_by_item)
+            issues.append(
+                {
+                    "check": "fluid_port_interface_match",
+                    "severity": "ERROR",
+                    "component": "Fluid Interfaces",
+                    "message": (
+                        f"Mismatched fluid port/tubing sizes detected ({', '.join(sorted(all_ports))}) "
+                        f"with no reducer/adapter in the parts list ({summary})."
+                    ),
+                }
+            )
+
+    # 3. Assembly module part-code cross-reference & completeness
+    if project.assembly_modules:
+        known_codes: set[str] = set()
+        ots_idx = 0
+        cust_idx = 0
+        for item in project.bom:
+            raw_code = (item.part_code or "").strip().upper()
+            if raw_code:
+                known_codes.add(raw_code)
+            else:
+                if (item.acquisition_type or "off_the_shelf") == "custom_fabricated":
+                    cust_idx += 1
+                    known_codes.add(f"C{cust_idx:02d}")
+                else:
+                    ots_idx += 1
+                    known_codes.add(f"P{ots_idx:02d}")
+
+        known_modules = {m.module_id.strip().upper() for m in project.assembly_modules if m.module_id.strip()}
+        referenced_codes: set[str] = set()
+
+        for mod in project.assembly_modules:
+            for im in mod.input_modules:
+                im_key = im.strip().upper()
+                if im_key and im_key not in known_modules:
+                    issues.append(
+                        {
+                            "check": "module_part_reference_integrity",
+                            "severity": "ERROR",
+                            "component": f"Module {mod.module_id}",
+                            "message": f"Module '{mod.module_id}' references unknown input module '{im}'.",
+                        }
+                    )
+
+            tokens = list(mod.parts_used) + [tok for st in mod.steps for tok in st.parts_used]
+            for tok in tokens:
+                m = _PART_CODE_RE.match(tok.strip())
+                if not m:
+                    continue
+                code = m.group(1).upper()
+                referenced_codes.add(code)
+                if code not in known_codes:
+                    issues.append(
+                        {
+                            "check": "module_part_reference_integrity",
+                            "severity": "ERROR",
+                            "component": f"Module {mod.module_id}",
+                            "message": (
+                                f"Assembly module '{mod.module_id}' references part code '{code}' "
+                                "which does not exist in the parts list."
+                            ),
+                        }
+                    )
+
+        unreferenced = sorted(known_codes - referenced_codes)
+        if unreferenced:
+            issues.append(
+                {
+                    "check": "module_part_reference_integrity",
+                    "severity": "WARNING",
+                    "component": "Assembly Modules",
+                    "message": (
+                        f"Parts list item(s) not referenced in any assembly module: {', '.join(unreferenced)}."
+                    ),
+                }
+            )
+
+        # 4. Fastener completeness check
+        step_blob = " ".join(
+            f"{st.title} {st.action} {st.zoom_detail}"
+            for mod in project.assembly_modules
+            for st in mod.steps
+        )
+        fasteners_in_steps = sorted({m.group(1).lower() for m in _FASTENER_CALLOUT_RE.finditer(step_blob)})
+        has_fasteners_in_bom = any(
+            k in all_text_low
+            for k in (
+                "fastener",
+                "screw",
+                "bolt",
+                "nut",
+                "standoff",
+                "grommet",
+                "hardware kit",
+                "mounting kit",
+                "mounting feet",
+                "silicone feet",
+                "rubber feet",
+                "m3 ",
+                "m4 ",
+                "m5 ",
+            )
+        )
+        if fasteners_in_steps and not has_fasteners_in_bom:
+            issues.append(
+                {
+                    "check": "fastener_completeness",
+                    "severity": "WARNING",
+                    "component": "Hardware & Fasteners",
+                    "message": (
+                        f"Assembly instructions call for fasteners ({', '.join(fasteners_in_steps[:5])}) "
+                        "but no screws, standoffs, grommets, or fastener kit appear in the parts list."
+                    ),
+                }
+            )
+
+    return issues
+
+
 def run_physical_sanity_checks(project: PhysicalProject) -> dict[str, Any]:
-    """Run all automated physical reality checks on a project specification."""
-    issues = check_geometry_fit(project) + check_airflow_and_power(project)
+    """Run all automated physical reality and interface-mating checks on a project specification."""
+    issues = (
+        check_geometry_fit(project)
+        + check_airflow_and_power(project)
+        + check_interface_mating(project)
+    )
     errors = [i for i in issues if i["severity"] == "ERROR"]
     warnings = [i for i in issues if i["severity"] == "WARNING"]
 

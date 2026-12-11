@@ -25,7 +25,7 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             BOMItem(
                 subsystem="Air Mover",
                 item="6x 140mm Brushless Fans",
-                specification="12V 68 CFM each",
+                specification="24V 68 CFM each",
                 proto_qty=6,
                 proto_unit_usd=9.0,
                 mass_prod_1k_usd=24.0,
@@ -68,7 +68,7 @@ class TestPhysicsAndMaterials(unittest.TestCase):
         proj.enclosure = EnclosureDimensions(width_mm=450.0, depth_mm=340.0, height_mm=460.0, wall_mm=1.2)
         proj.validation_tests[-1].pass_criteria = ">= 250 CFM loaded airflow"
         proj.bom.append(
-            BOMItem("Electronics", "External Power Adapter", "12V 4A (48W)", 1, 14.0, 3.4)
+            BOMItem("Electronics", "External Power Adapter", "24V 2.5A (60W)", 1, 14.0, 3.4)
         )
         res_fixed = run_physical_sanity_checks(proj)
         self.assertTrue(res_fixed["passed"])
@@ -336,6 +336,108 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             self.assertIn("Base Pump Deck", html_out)
             self.assertIn("renders/module_M1.png", html_out)
             self.assertIn("Do not over-tighten bolts rigid against metal.", html_out)
+
+    def test_interface_mating_and_code_compilation_verification(self) -> None:
+        from phyre.models import AssemblyModule, AssemblyStep
+        from phyre.verification import (
+            verify_cad_script,
+            verify_firmware_cpp,
+            verify_generated_artifacts,
+        )
+
+        # 1. Voltage mismatch (12V motor + 24VAC valve on 24V DC supply) and fluid port mismatch
+        proj = make_synthetic_complete_project()
+        proj.bom = [
+            BOMItem("Electronics", "External Power Adapter", "24V 3A (72W) DC desktop supply", 1, 20.0, 6.0, part_code="P01"),
+            BOMItem("Fluidics", "Booster Pump", "12V 24W diaphragm pump with 3/8-in ports", 1, 35.0, 12.0, part_code="P02"),
+            BOMItem(
+                "Fluidics",
+                "Flush Solenoid Valve",
+                "24V (6W) solenoid with 1/4-in quick-connect",
+                1,
+                18.0,
+                5.0,
+                part_code="P03",
+                order_url="https://example.com/products/solenoid-valve-24vac",
+            ),
+            BOMItem("Fluidics", "Food-Grade Tubing", "1/4-in OD polyethylene tubing", 1, 8.0, 2.0, part_code="P04"),
+        ]
+        proj.assembly_modules = [
+            AssemblyModule(
+                module_id="M1",
+                title="Base Deck",
+                outcome_label="Base ready",
+                parts_used=["P01 x1", "P02 x1", "P99 x1"],
+                input_modules=["M9"],
+                steps=[
+                    AssemblyStep(
+                        step_number=1,
+                        title="Mount pump with M4 screws",
+                        action="Bolt P02 using four M4 screws and standoffs.",
+                        parts_used=["P02 x1"],
+                    )
+                ],
+            )
+        ]
+
+        res = run_physical_sanity_checks(proj)
+        self.assertFalse(res["passed"])
+        checks = {i["check"] for i in res["issues"]}
+        self.assertIn("voltage_interface_match", checks)
+        self.assertIn("fluid_port_interface_match", checks)
+        self.assertIn("module_part_reference_integrity", checks)
+        self.assertIn("fastener_completeness", checks)
+
+        # 2. Aligning voltages, ports, part references, and fasteners clears all mating issues
+        proj.bom = [
+            BOMItem("Electronics", "External Power Adapter", "24V 3A (72W) DC desktop supply", 1, 20.0, 6.0, part_code="P01"),
+            BOMItem("Fluidics", "Booster Pump", "24V 24W DC diaphragm pump with 1/4-in ports", 1, 35.0, 12.0, part_code="P02"),
+            BOMItem(
+                "Fluidics",
+                "Flush Solenoid Valve",
+                "24V DC (6W) solenoid with 1/4-in quick-connect",
+                1,
+                18.0,
+                5.0,
+                part_code="P03",
+                order_url="https://example.com/products/solenoid-valve-24vdc",
+            ),
+            BOMItem("Fluidics", "Food-Grade Tubing", "1/4-in OD polyethylene tubing", 1, 8.0, 2.0, part_code="P04"),
+            BOMItem("Mechanical", "Stainless M4 Fastener & Standoff Kit", "M4 screws, nuts, and silicone grommets", 1, 6.0, 1.5, part_code="P05"),
+        ]
+        proj.assembly_modules = [
+            AssemblyModule(
+                module_id="M1",
+                title="Base Deck",
+                outcome_label="Base ready",
+                parts_used=["P01 x1", "P02 x1", "P03 x1", "P04 x1", "P05 x1"],
+                steps=[
+                    AssemblyStep(
+                        step_number=1,
+                        title="Mount pump with M4 screws",
+                        action="Bolt P02 using four M4 screws from P05.",
+                        parts_used=["P02 x1", "P05 x1"],
+                    )
+                ],
+            )
+        ]
+        res_ok = run_physical_sanity_checks(proj)
+        self.assertTrue(res_ok["passed"], res_ok["issues"])
+        self.assertEqual(res_ok["warning_count"], 0, res_ok["issues"])
+
+        # 3. Generated CAD and C++ firmware compile verification (valid + invalid cases)
+        verif = verify_generated_artifacts(proj)
+        self.assertTrue(verif["passed"], verif)
+        self.assertTrue(verif["cad_script"]["passed"])
+        self.assertTrue(verif["firmware_cpp"]["passed"])
+
+        bad_cad = verify_cad_script("def build_chassis(:\n    pass\n", run_cadquery=False)
+        self.assertFalse(bad_cad["passed"])
+        self.assertTrue(bad_cad["errors"])
+
+        bad_fw = verify_firmware_cpp("#include <Arduino.h>\nvoid setup() { int x = ; }\nvoid loop() {}\n")
+        self.assertFalse(bad_fw["passed"])
+        self.assertTrue(bad_fw["errors"])
 
 
 if __name__ == "__main__":

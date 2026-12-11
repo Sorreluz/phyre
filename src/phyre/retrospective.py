@@ -12,6 +12,7 @@ from typing import Any
 from .models import PhysicalProject
 from .physics import run_physical_sanity_checks
 from .pipeline import evaluate_stage_gates
+from .verification import verify_generated_artifacts
 
 DEFAULT_LEARNINGS_PATH = Path.home() / ".phyre" / "learnings.json"
 
@@ -64,7 +65,9 @@ def load_learned_wiring_hints(path: str | Path | None = None) -> dict[str, dict[
 def _detect_domain_tag(project: PhysicalProject) -> str:
     blob = f"{project.category} " + " ".join(f"{b.subsystem} {b.item}" for b in project.bom)
     low = blob.lower()
-    if any(k in low for k in ("osmosis", "water", "carafe", "pump", "espresso", "coffee", "fluid")):
+    if any(k in low for k in ("burr", "grinder", "spindle", "lathe", "mill", "mixer", "gearbox")):
+        return "rotary_mechanical"
+    if any(k in low for k in ("osmosis", "water", "carafe", "pump", "espresso", "fluid", "reservoir")):
         return "water"
     if any(k in low for k in ("hepa", "air", "fan", "blower", "cfm", "purifier")):
         return "air"
@@ -86,12 +89,49 @@ def audit_engine_gaps(project: PhysicalProject, workspace: Path | None = None) -
     domain = _detect_domain_tag(project)
     gates = evaluate_stage_gates(project)
     sanity = run_physical_sanity_checks(project)
+    code_verif = verify_generated_artifacts(project)
     wiring = build_wiring_rows(project)
     cad_src = render_cad_starter_script(project)
     fw_src = render_firmware_starter_cpp(project)
 
     gaps: list[dict[str, Any]] = []
     suggested_wiring_hints: dict[str, dict[str, str]] = {}
+
+    # 0. Generated CAD & C++ firmware compile verification
+    if not code_verif["cad_script"]["passed"]:
+        gaps.append(
+            {
+                "id": "cad_script_compile_error",
+                "area": "src/phyre/generators.py",
+                "severity": "HIGH",
+                "summary": "Generated parametric enclosure script failed syntax or runtime compilation.",
+                "evidence": "; ".join(code_verif["cad_script"]["errors"]),
+                "proposed_fix": "Fix invalid Python or CadQuery geometry emission in render_cad_starter_script().",
+            }
+        )
+    if not code_verif["firmware_cpp"]["passed"]:
+        gaps.append(
+            {
+                "id": "firmware_cpp_compile_error",
+                "area": "src/phyre/generators.py",
+                "severity": "HIGH",
+                "summary": "Generated C++ microcontroller firmware failed syntax/compiler verification.",
+                "evidence": "; ".join(code_verif["firmware_cpp"]["errors"][:4]),
+                "proposed_fix": "Fix C++ symbol emission or state-machine code generation in render_firmware_starter_cpp().",
+            }
+        )
+    for issue in sanity.get("issues", []):
+        if issue.get("severity") == "ERROR":
+            gaps.append(
+                {
+                    "id": f"physics_error_{issue['check']}",
+                    "area": "workspace/project.json",
+                    "severity": "HIGH",
+                    "summary": f"Physical or interface-mating check failed ({issue['check']}).",
+                    "evidence": f"{issue['component']}: {issue['message']}",
+                    "proposed_fix": "Resolve the mismatched physical dimension, voltage, port size, or part reference before ordering.",
+                }
+            )
 
     # 1. Wiring classification blind spots
     unclassified = [r for r in wiring if "check part sheet" in r["power_rail"].lower()]
@@ -136,7 +176,7 @@ def audit_engine_gaps(project: PhysicalProject, workspace: Path | None = None) -
         )
 
     # 3. Parametric CAD archetype coverage
-    if "generic_shell" in cad_src and domain in ("air", "water", "thermal"):
+    if "generic_shell" in cad_src and domain in ("air", "water", "thermal", "rotary_mechanical"):
         gaps.append(
             {
                 "id": f"cad_generic_fallback_{domain}",
@@ -250,6 +290,7 @@ def audit_engine_gaps(project: PhysicalProject, workspace: Path | None = None) -
         "stages_completed": gates["stages_completed"],
         "stages_total": gates["stages_total"],
         "physical_sanity_passed": sanity["passed"],
+        "code_verification": code_verif,
         "sourcing_readiness": readiness,
         "engine_gap_count": len(gaps),
         "gaps": gaps,

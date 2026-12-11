@@ -1509,7 +1509,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     const fanDia = fanMatch ? Number(fanMatch[2]) : 0;
     const filterItem = bomItems.find((b) => /filter|hepa|carbon|panel/i.test(b.item + " " + b.specification));
     const hasSidePanels = fanCount >= 2 && bomItems.some((b) => b.proto_qty >= 2 && /filter|panel/i.test(b.item + " " + b.specification));
-    const isWaterProduct = fanCount === 0 && /water|osmosis|carafe|pump|espresso|coffee|fluid/i.test((P.category || "") + " " + allBomText);
+    const isRotaryDry = /burr|grinder|spindle|lathe|mill/i.test((P.category || "") + " " + allBomText);
+    const isWaterProduct = fanCount === 0 && !isRotaryDry && /water|osmosis|carafe|pump|espresso|fluid|reservoir/i.test((P.category || "") + " " + allBomText);
 
     // STEP 1: Shaded Industrial-Design 3D Engine (Lambertian lighting, back-face culling, Studio/Exploded/X-Ray + STL + Illustrated)
     document.getElementById("frame-sub").textContent =
@@ -2275,20 +2276,33 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 
     // SECONDARY TAB: ENGINEERING PROOF (clean, concise audit trail)
     const sanityIssues = (ps.issues || []).map((i) =>
-      `<li><strong>${esc(i.severity)}:</strong> ${esc(i.summary)} — ${esc(i.detail)}</li>`
+      `<li><strong>${esc(i.severity)} (${esc(i.component || i.check || "Check")}):</strong> ${esc(i.message || i.detail || "")}</li>`
     ).join("");
     const physLimits = (P.physics_limits || []).map((l) => `<li>${esc(l)}</li>`).join("");
+    const cv = A.code_verification || null;
+    const codeVerifHtml = cv ? `
+      <div class="col-label" style="margin-top:14px;">Generated Code &amp; Interface Verification</div>
+      <div class="trust-row" style="margin-top:6px;">
+        <span class="pill ${cv.cad_script?.passed ? "pill-green" : "pill-red"}">
+          <span class="dot"></span>Enclosure script: ${cv.cad_script?.passed ? "Verified" : "Error"} (${esc(cv.cad_script?.mode || "ast")})
+        </span>
+        <span class="pill ${cv.firmware_cpp?.passed ? "pill-green" : "pill-red"}">
+          <span class="dot"></span>Controller code: ${cv.firmware_cpp?.passed ? "Compiled cleanly" : "Compile error"}${cv.firmware_cpp?.compiler ? " via " + esc(cv.firmware_cpp.compiler) : ""}
+        </span>
+      </div>
+    ` : "";
     document.getElementById("proof-sanity").innerHTML = `
       <div class="proof-top">
-        <div class="proof-title">Geometry, Airflow &amp; Power Verification</div>
-        <span class="pill ${physOk ? "pill-green" : ps.passed ? "pill-amber" : "pill-red"}">
-          <span class="dot"></span>${physOk ? "Passed" : ps.passed ? ps.warning_count + " warning" : ps.error_count + " error"}
+        <div class="proof-title">Geometry, Power, Interface Mating &amp; Code Verification</div>
+        <span class="pill ${physOk && (!cv || cv.passed) ? "pill-green" : (ps.passed && (!cv || cv.passed)) ? "pill-amber" : "pill-red"}">
+          <span class="dot"></span>${physOk && (!cv || cv.passed) ? "All checks passed" : ps.passed ? ps.warning_count + " warning" : ps.error_count + " error"}
         </span>
       </div>
       ${sanityIssues
         ? `<ul class="plain-list" style="margin-bottom:10px;">${sanityIssues}</ul>`
-        : `<p class="proof-body" style="margin-bottom:10px;">All declared components fit inside the ${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm frame and pass loaded airflow and power checks.</p>`}
-      ${physLimits ? `<div class="col-label" style="margin-top:12px;">Governing Physical Limits</div><ul class="plain-list">${physLimits}</ul>` : ""}
+        : `<p class="proof-body" style="margin-bottom:10px;">All declared components fit inside the ${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm frame, match power and interface ratings, and cross-reference cleanly across assembly modules.</p>`}
+      ${codeVerifHtml}
+      ${physLimits ? `<div class="col-label" style="margin-top:14px;">Governing Physical Limits</div><ul class="plain-list">${physLimits}</ul>` : ""}
     `;
 
     document.getElementById("proof-patents").innerHTML = (fto.records || []).map((p) => {
