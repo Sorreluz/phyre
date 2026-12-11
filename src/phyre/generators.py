@@ -661,6 +661,11 @@ def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
             name_low,
             "bearing",
             "bearings",
+            "coupling",
+            "coupler",
+            "spindle",
+            "pulley",
+            "belt",
             "burr",
             "burrs",
             "screw",
@@ -696,10 +701,10 @@ def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
         # 3. Safety switches, interlocks & sensors (before actuators so "switch cuts motor" stays sensor)
         # 4. Active power actuators (motors, pumps, fans, solenoids, heaters)
         # 5. User interface (OLED, rotary encoder, buttons)
-        if _has_word(name_low, "adapter", "power supply", "psu", "power brick", "desktop supply"):
+        if _has_word(name_low, "adapter", "power supply", "psu", "power brick", "desktop supply", "receptacle", "header", "molex", "xt60", "connector"):
             rail = "Main Direct-Current Input"
             pin = "VIN / GND"
-            sig = "Power Input to Main Bus and Voltage Regulator (VIN / GND)"
+            sig = "Power Input / Mating Receptacle to Main Bus (VIN / GND)"
             role = "power"
         elif _has_word(name_low, "step-down", "step down", "buck", "voltage regulator", "dc-dc"):
             rail = "5-Volt / 3.3-Volt Regulated Output"
