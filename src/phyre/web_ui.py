@@ -1079,6 +1079,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
             <button class="view-pill active" type="button" id="btn-studio">Studio 3D</button>
             <button class="view-pill" type="button" id="btn-exploded">Exploded 3D</button>
             <button class="view-pill" type="button" id="btn-xray">X-Ray</button>
+            <button class="view-pill" type="button" id="btn-mesh" style="display:none;">Mesh</button>
             <button class="view-pill" type="button" id="btn-illustrated" style="display:none;">Illustrated</button>
           </div>
           <canvas id="viewer-3d" width="760" height="360"></canvas>
@@ -1522,10 +1523,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     const viewerCaption = document.getElementById("viewer-caption");
 
     let yaw = -0.58;
-    let pitch = 0.34;
-    let viewMode = "studio"; // studio | exploded | xray | illustrated
+    let pitch = 0.28;
+    let viewMode = "studio"; // studio | exploded | xray | mesh | illustrated
     let explodeTarget = 0;
     let explodeCurrent = 0;
+    let loadedMeshFaces = null;
+    let meshLoading = false;
 
     const rotPt = (x, y, z) => {
       const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
@@ -1537,16 +1540,25 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       return [x1, y2, z2];
     };
 
-    // Build an oriented 3D solid box (6 outward-facing quads) with RGB base color
+    // Pitch around local X axis (positive tilt pitches +Z front upward toward +Y)
+    const tiltLocal = (px, py, pz, tiltX) => {
+      if (!tiltX) return [px, py, pz];
+      const ct = Math.cos(tiltX), st = Math.sin(tiltX);
+      return [px, py * ct + pz * st, -py * st + pz * ct];
+    };
+
+    // Build an oriented 3D solid box (6 outward-facing quads) with optional X tilt and specular sheen
     const addBox = (faces, cx0, cy0, cz0, sx, sy, sz, rgb, opts = {}) => {
       const hx = sx / 2, hy = sy / 2, hz = sz / 2;
-      const v = [
-        [cx0 - hx, cy0 - hy, cz0 - hz], [cx0 + hx, cy0 - hy, cz0 - hz],
-        [cx0 + hx, cy0 + hy, cz0 - hz], [cx0 - hx, cy0 + hy, cz0 - hz],
-        [cx0 - hx, cy0 - hy, cz0 + hz], [cx0 + hx, cy0 - hy, cz0 + hz],
-        [cx0 + hx, cy0 + hy, cz0 + hz], [cx0 - hx, cy0 + hy, cz0 + hz],
+      const tiltX = opts.tiltX || 0;
+      const raw = [
+        [-hx, -hy, -hz], [hx, -hy, -hz], [hx, hy, -hz], [-hx, hy, -hz],
+        [-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz],
       ];
-      // Outward CCW winding when viewed from outside (right-handed +X right, +Y up, +Z toward viewer)
+      const v = raw.map(([px, py, pz]) => {
+        const [rx, ry, rz] = tiltLocal(px, py, pz, tiltX);
+        return [cx0 + rx, cy0 + ry, cz0 + rz];
+      });
       const defs = [
         [4, 5, 6, 7], // +Z front
         [1, 0, 3, 2], // -Z back
@@ -1562,34 +1574,82 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           alpha: opts.alpha ?? 1,
           stroke: opts.stroke ?? null,
           strokeW: opts.strokeW ?? 0.6,
+          spec: opts.spec ?? 0.08,
         });
       });
     };
 
-    // Build a 3D vertical cylinder (used for fan hubs, rotary control dial, silicone feet)
-    const addCyl = (faces, cx0, cy0, cz0, r, h, segs, rgb, opts = {}) => {
-      const hy = h / 2;
-      const topPts = [];
-      const botPts = [];
+    // Build a 3D cylinder along 'y' (vertical) or 'z' (coaxial front-back) with optional X tilt
+    const addOrientedCyl = (faces, cx0, cy0, cz0, r, len, segs, rgb, opts = {}) => {
+      const hl = len / 2;
+      const axis = opts.axis || "y";
+      const tiltX = opts.tiltX || 0;
+      const capA = [];
+      const capB = [];
       for (let i = 0; i < segs; i++) {
         const a = (i / segs) * Math.PI * 2;
-        const px = cx0 + Math.cos(a) * r;
-        const pz = cz0 + Math.sin(a) * r;
-        topPts.push([px, cy0 + hy, pz]);
-        botPts.push([px, cy0 - hy, pz]);
+        const ca = Math.cos(a) * r;
+        const sa = Math.sin(a) * r;
+        const pa = axis === "z" ? [ca, sa, -hl] : [ca, -hl, sa];
+        const pb = axis === "z" ? [ca, sa, hl] : [ca, hl, sa];
+        const ra = tiltLocal(pa[0], pa[1], pa[2], tiltX);
+        const rb = tiltLocal(pb[0], pb[1], pb[2], tiltX);
+        capA.push([cx0 + ra[0], cy0 + ra[1], cz0 + ra[2]]);
+        capB.push([cx0 + rb[0], cy0 + rb[1], cz0 + rb[2]]);
       }
+      const alpha = opts.alpha ?? 1;
+      const spec = opts.spec ?? 0.16;
       for (let i = 0; i < segs; i++) {
         const j = (i + 1) % segs;
+        // Outward CCW winding
+        const pts = axis === "z"
+          ? [capA[i], capA[j], capB[j], capB[i]]
+          : [capA[i], capA[j], capB[j], capB[i]];
         faces.push({
-          pts: [botPts[i], botPts[j], topPts[j], topPts[i]],
+          pts: axis === "z" ? [capA[i], capA[j], capB[j], capB[i]] : [capA[i], capB[i], capB[j], capA[j]],
           rgb,
-          alpha: opts.alpha ?? 1,
-          stroke: opts.stroke ?? null,
-          strokeW: 0.4,
+          alpha,
+          stroke: null,
+          strokeW: 0,
+          spec,
         });
       }
-      faces.push({ pts: [...topPts].reverse(), rgb, alpha: opts.alpha ?? 1, stroke: opts.stroke ?? null, strokeW: 0.5 });
-      faces.push({ pts: botPts, rgb, alpha: opts.alpha ?? 1, stroke: null, strokeW: 0 });
+      if (!opts.openEnds) {
+        faces.push({ pts: axis === "z" ? [...capA].reverse() : capA, rgb, alpha, stroke: opts.capStroke ?? null, strokeW: 0.5, spec });
+        faces.push({ pts: axis === "z" ? capB : [...capB].reverse(), rgb, alpha, stroke: opts.capStroke ?? null, strokeW: 0.5, spec });
+      }
+    };
+
+    // Backwards-compatible vertical cylinder alias
+    const addCyl = (faces, cx0, cy0, cz0, r, h, segs, rgb, opts = {}) =>
+      addOrientedCyl(faces, cx0, cy0, cz0, r, h, segs, rgb, { ...opts, axis: "y", capStroke: opts.stroke ?? null });
+
+    // Zero-dependency Binary & ASCII STL mesh parser
+    const parseStlBuffer = (buf) => {
+      const view = new DataView(buf);
+      const triCount = buf.byteLength >= 84 ? view.getUint32(80, true) : 0;
+      const isBinary = buf.byteLength === 84 + triCount * 50 && triCount > 0;
+      const parsed = [];
+      if (isBinary) {
+        let off = 84;
+        for (let i = 0; i < triCount; i++) {
+          const v0 = [view.getFloat32(off + 12, true), view.getFloat32(off + 16, true), view.getFloat32(off + 20, true)];
+          const v1 = [view.getFloat32(off + 24, true), view.getFloat32(off + 28, true), view.getFloat32(off + 32, true)];
+          const v2 = [view.getFloat32(off + 36, true), view.getFloat32(off + 40, true), view.getFloat32(off + 44, true)];
+          parsed.push({ pts: [v0, v1, v2], rgb: [120, 124, 132], alpha: 1, stroke: null, strokeW: 0, spec: 0.18 });
+          off += 50;
+        }
+      } else {
+        const text = new TextDecoder().decode(buf);
+        const verts = [];
+        for (const m of text.matchAll(/vertex\s+([-+eE0-9.]+)\s+([-+eE0-9.]+)\s+([-+eE0-9.]+)/g)) {
+          verts.push([parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3])]);
+          if (verts.length === 3) {
+            parsed.push({ pts: verts.splice(0, 3), rgb: [120, 124, 132], alpha: 1, stroke: null, strokeW: 0, spec: 0.18 });
+          }
+        }
+      }
+      return parsed;
     };
 
     const draw3D = () => {
@@ -1630,24 +1690,30 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       const glassTint = [214, 228, 234];
       const smokeTank = [148, 154, 162];
 
-      // 4 Matte black silicone feet under base
-      const footY = -hh - 8 - spread * 0.9;
-      [[-hw + 28, -hd + 28], [hw - 28, -hd + 28], [-hw + 28, hd - 28], [hw - 28, hd - 28]].forEach(([fx, fz]) => {
-        addCyl(faces, fx, footY, fz, Math.min(18, w * 0.08), 14, 12, charcoal);
-      });
+      // 4 Matte black silicone feet under base (skipped in pure STL Mesh mode)
+      if (viewMode !== "mesh") {
+        const footY = -hh - 6 - spread * 0.9;
+        [[-hw + 22, -hd + 22], [hw - 22, -hd + 22], [-hw + 22, hd - 22], [hw - 22, hd - 22]].forEach(([fx, fz]) => {
+          addCyl(faces, fx, footY, fz, Math.min(14, w * 0.08), 10, 12, charcoal);
+        });
+      }
 
-      // Base plate (D)
-      addBox(faces, 0, -hh + t / 2 - spread * 0.85, 0, w, t, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
-
-      // Internal controller board mounted on base standoffs
-      addBox(faces, isWaterProduct ? hw * 0.25 : 0, -hh + t + 14 - spread * 0.45, isWaterProduct ? -10 : 0, Math.min(w * 0.34, 120), 10, Math.min(d * 0.28, 95), pcbGreen, { stroke: "rgba(24,24,27,0.35)" });
-      addBox(faces, isWaterProduct ? hw * 0.25 : -12, -hh + t + 21 - spread * 0.45, isWaterProduct ? -8 : 4, 24, 6, 24, charcoal);
+      // Base plate & internal controller board (for non-rotary boxes; rotary grinder draws its own weighted base)
+      if (viewMode !== "mesh" && !isRotaryDry) {
+        addBox(faces, 0, -hh + t / 2 - spread * 0.85, 0, w, t, d, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
+        addBox(faces, isWaterProduct ? hw * 0.25 : 0, -hh + t + 14 - spread * 0.45, isWaterProduct ? -10 : 0, Math.min(w * 0.34, 120), 10, Math.min(d * 0.28, 95), pcbGreen, { stroke: "rgba(24,24,27,0.35)" });
+        addBox(faces, isWaterProduct ? hw * 0.25 : -12, -hh + t + 21 - spread * 0.45, isWaterProduct ? -8 : 4, 24, 6, 24, charcoal);
+      } else if (viewMode !== "mesh" && isRotaryDry && (xray || explodeCurrent > 0.05)) {
+        addBox(faces, 0, -hh + 18 - spread * 0.45, 10, Math.min(w * 0.62, 84), 8, Math.min(d * 0.32, 92), pcbGreen, { stroke: "rgba(24,24,27,0.35)" });
+      }
 
       const topY = hh - t / 2 + spread * 0.72;
       const deckW = w - 64, deckD = d - 94, deckZ = -18;
       let grilleY = hh + 2 + spread * 1.68;
 
-      if (isWaterProduct) {
+      if (viewMode === "mesh" && loadedMeshFaces && loadedMeshFaces.length) {
+        loadedMeshFaces.forEach((f) => faces.push(f));
+      } else if (isWaterProduct) {
         // Countertop Water Purifier / Dispenser Architecture
         const rearTankD = d * 0.27;
         const alcoveD = d * 0.34;
@@ -1692,40 +1758,65 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         addCyl(faces, 0, carafeY, alcoveZ + spread * 1.15, carafeR, carafeH, 16, glassTint, { alpha: 0.48, stroke: "rgba(24,24,27,0.28)" });
         addCyl(faces, 0, carafeY + carafeH / 2 + 4, alcoveZ + spread * 1.15, carafeR * 0.88, 8, 16, alumDial, { stroke: "rgba(24,24,27,0.3)" });
       } else if (isRotaryDry) {
-        // Precision Rotary Grinder / Drivetrain Architecture (pedestal base, coaxial barrel, brass dial, spout, 58mm cup)
-        const brass = [194, 158, 92];
-        const darkMetal = [56, 58, 64];
-        const baseH = Math.max(44, h * 0.2);
-        const neckY = -hh + baseH + (h - baseH) * 0.34;
-        const barrelY = -hh + baseH + (h - baseH) * 0.62;
+        // Precision Rotary Grinder Architecture — matches single-source-of-truth geometry.py & studio concept 1:1
+        const brass = [196, 162, 96];
+        const darkMetal = [68, 70, 76];
+        const steel = [198, 202, 208];
+        const tilt = (15 * Math.PI) / 180;
+        const baseH = Math.max(36, Math.min(48, h * 0.145));
+        const barrelR = Math.min(w * 0.43, 52);
         const barrelLen = d * 0.66;
+        const barrelY = -hh + baseH + (h - baseH) * 0.56;
+        const barrelZ = -d * 0.04;
 
-        // Weighted matte charcoal pedestal base + front OLED strip + rotary speed dial
-        addBox(faces, 0, -hh + baseH / 2, 0, w, baseH, d, darkMetal, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.3)" });
-        addBox(faces, -w * 0.14, -hh + baseH * 0.5, hd + 1, w * 0.42, 16, 4, charcoal);
-        addCyl(faces, w * 0.28, -hh + baseH * 0.5, hd + 6, 12, 12, 14, alumDial, { stroke: "rgba(24,24,27,0.35)" });
+        // Weighted matte charcoal pedestal base + flush OLED screen + knurled rotary dial on front face
+        addBox(faces, 0, -hh + baseH / 2, 0, w, baseH, d, darkMetal, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.22)", spec: 0.14 });
+        addBox(faces, -w * 0.16, -hh + baseH * 0.5, hd + 1, w * 0.36, 13, 3, [22, 24, 28], { spec: 0.25 });
+        addOrientedCyl(faces, w * 0.22, -hh + baseH * 0.5, hd + 6, 10, 12, 20, slate, { axis: "z", spec: 0.22 });
 
-        // Angled structural rear riser column connecting base to coaxial barrel
-        addBox(faces, 0, neckY, -d * 0.16, w * 0.66, (h - baseH) * 0.68, d * 0.34, darkMetal, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.28)" });
+        // Forward-angled monolithic riser column connecting base to tilted barrel
+        const riserH = (barrelY - (-hh + baseH)) * 1.04;
+        addBox(faces, 0, -hh + baseH + riserH * 0.46, -d * 0.06, w * 0.54, riserH, d * 0.22, darkMetal, { alpha: shellAlpha, tiltX: -tilt, spec: 0.14 });
 
-        // Coaxial machined drivetrain barrel + rear brushless motor block (slides back in Exploded 3D)
-        addBox(faces, 0, barrelY, -d * 0.04, w * 0.84, w * 0.84, barrelLen, darkMetal, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.3)" });
-        addBox(faces, 0, barrelY, -d * 0.36 - spread * 0.9, w * 0.7, w * 0.7, d * 0.32, charcoal, { stroke: "rgba(24,24,27,0.45)" });
+        // 15-degree forward-tilted smooth cylindrical anodized aluminum barrel (28 segments)
+        addOrientedCyl(faces, 0, barrelY, barrelZ, barrelR, barrelLen, 28, darkMetal, { axis: "z", tiltX: tilt, alpha: shellAlpha, spec: 0.22 });
 
-        // Front knurled brass micrometer collar + 64mm flat burr chamber (slides forward in Exploded 3D)
-        addBox(faces, 0, barrelY, barrelLen * 0.46 + spread * 0.85, w * 0.88, w * 0.88, 26, brass, { stroke: "rgba(24,24,27,0.35)" });
-        addBox(faces, 0, barrelY, barrelLen * 0.32 + spread * 0.42, w * 0.62, w * 0.62, 14, alumDial, { stroke: "rgba(24,24,27,0.3)" });
+        // Internal rear NEMA 34 brushless motor + 14-to-15mm disc coupler (visible in X-Ray / Exploded 3D)
+        if (xray || explodeCurrent > 0.05) {
+          const rearOff = -(barrelLen * 0.48 + spread * 0.95);
+          addBox(faces, 0, barrelY + Math.sin(tilt) * rearOff, barrelZ + Math.cos(tilt) * rearOff, barrelR * 1.35, barrelR * 1.35, d * 0.34, charcoal, { tiltX: tilt, stroke: "rgba(24,24,27,0.4)" });
+          const cplOff = -barrelLen * 0.06 - spread * 0.35;
+          addOrientedCyl(faces, 0, barrelY + Math.sin(tilt) * cplOff, barrelZ + Math.cos(tilt) * cplOff, 16, 28, 18, steel, { axis: "z", tiltX: tilt, spec: 0.3 });
+          const burrOff = barrelLen * 0.34 + spread * 0.42;
+          addOrientedCyl(faces, 0, barrelY + Math.sin(tilt) * burrOff, barrelZ + Math.cos(tilt) * burrOff, 32, 16, 24, steel, { axis: "z", tiltX: tilt, spec: 0.35 });
+        }
 
-        // Top single-dose bean hopper + machined lid (lifts up in Exploded 3D)
-        addCyl(faces, 0, barrelY + w * 0.42 + 24 + spread * 0.7, -d * 0.02, w * 0.3, 44, 16, darkMetal, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.3)" });
-        addCyl(faces, 0, barrelY + w * 0.42 + 48 + spread * 1.15, -d * 0.02, w * 0.32, 8, 16, slate, { stroke: "rgba(24,24,27,0.35)" });
+        // Round knurled brushed brass micrometer collar ring + recessed charcoal front cap (15-deg coaxial)
+        const collarOff = barrelLen * 0.5 + 11 + spread * 0.85;
+        const collarY = barrelY + Math.sin(tilt) * collarOff;
+        const collarZ = barrelZ + Math.cos(tilt) * collarOff;
+        addOrientedCyl(faces, 0, collarY, collarZ, barrelR * 1.06, 22, 28, brass, { axis: "z", tiltX: tilt, spec: 0.34 });
+        const capOff = collarOff + 11.5;
+        addOrientedCyl(faces, 0, barrelY + Math.sin(tilt) * capOff, barrelZ + Math.cos(tilt) * capOff, barrelR * 0.86, 3, 28, [82, 84, 90], { axis: "z", tiltX: tilt, spec: 0.16 });
 
-        // Short bare 316L stainless exit spout + 58mm machined aluminum dosing cup on front deck
-        addBox(faces, 0, barrelY - w * 0.38, barrelLen * 0.48 + spread * 0.85, 22, 34, 24, alumDial, { stroke: "rgba(24,24,27,0.35)" });
-        const cupH = Math.max(56, (barrelY - w * 0.52) - (-hh + baseH) - 10);
-        const cupY = -hh + baseH + cupH / 2;
-        addCyl(faces, 0, cupY, hd - w * 0.36 + spread * 1.0, Math.min(w * 0.28, 32), cupH, 16, darkMetal, { stroke: "rgba(24,24,27,0.35)" });
-        addCyl(faces, 0, -hh + baseH + 3, hd - w * 0.36, Math.min(w * 0.31, 35), 5, 16, brass, { stroke: "rgba(24,24,27,0.3)" });
+        // Top cylindrical single-dose bean hopper + stepped flat lid (lifts cleanly in Exploded 3D)
+        const hopperZ = barrelZ + barrelLen * 0.14;
+        const hopperY = barrelY + barrelR * 1.08 + 18 + spread * 0.65;
+        addOrientedCyl(faces, 0, hopperY, hopperZ, barrelR * 0.62, 48, 24, darkMetal, { axis: "y", alpha: shellAlpha, spec: 0.2 });
+        addOrientedCyl(faces, 0, hopperY + 26 + spread * 0.45, hopperZ, barrelR * 0.64, 7, 24, slate, { axis: "y", spec: 0.22 });
+
+        // Angled brushed 316L stainless cylindrical exit spout emerging under front burr collar
+        const spoutOff = barrelLen * 0.36 + spread * 0.4;
+        const spoutY = barrelY + Math.sin(tilt) * spoutOff - barrelR * 0.96;
+        const spoutZ = barrelZ + Math.cos(tilt) * spoutOff;
+        addOrientedCyl(faces, 0, spoutY, spoutZ, 10.5, 42, 20, steel, { axis: "y", tiltX: tilt, spec: 0.38 });
+
+        // Recessed circular locating ring + 58mm cylindrical machined dosing cup on front base deck
+        const cupZ = d * 0.25 + spread * 0.75;
+        const cupR = Math.min(w * 0.28, 30);
+        const cupH = Math.max(62, Math.min(92, (spoutY - 26) - (-hh + baseH)));
+        addOrientedCyl(faces, 0, -hh + baseH + 3, d * 0.25, cupR * 1.15, 6, 24, slate, { axis: "y", spec: 0.18 });
+        addOrientedCyl(faces, 0, -hh + baseH + cupH / 2 + 2, cupZ, cupR, cupH, 24, darkMetal, { axis: "y", spec: 0.22 });
       } else {
         // Back panel
         addBox(faces, 0, 0, -hd + t / 2 - spread * 0.85, w, h, t, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });
@@ -1850,7 +1941,13 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 
         const nnx = nx / nLen, nny = ny / nLen, nnz = nz / nLen;
         const dot = Math.max(0, nnx * lightDir[0] + nny * lightDir[1] + nnz * lightDir[2]);
-        const shade = 0.62 + 0.42 * dot;
+        const fillDot = Math.max(0, nnx * -0.5 + nny * 0.25 + nnz * 0.35);
+        // Blinn-Phong soft metallic specular highlight (viewer at +Z)
+        const hxL = lightDir[0], hyL = lightDir[1], hzL = lightDir[2] + 1.0;
+        const hLen = Math.hypot(hxL, hyL, hzL) || 1;
+        const specDot = Math.max(0, (nnx * hxL + nny * hyL + nnz * hzL) / hLen);
+        const specAdd = Math.pow(specDot, 18) * (f.spec ?? 0.08) * 165;
+        const shade = 0.56 + 0.44 * dot + 0.14 * fillDot;
         const proj = rPts.map(([x, y, z]) => {
           const sx = cx + x * scale, sy = cy - y * scale;
           if (sx < minX) minX = sx;
@@ -1864,7 +1961,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           proj,
           zAvg,
           alpha: f.alpha,
-          fill: `rgba(${Math.min(255, Math.round(f.rgb[0] * shade))},${Math.min(255, Math.round(f.rgb[1] * shade))},${Math.min(255, Math.round(f.rgb[2] * shade))},${f.alpha})`,
+          fill: `rgba(${Math.min(255, Math.round(f.rgb[0] * shade + specAdd))},${Math.min(255, Math.round(f.rgb[1] * shade + specAdd))},${Math.min(255, Math.round(f.rgb[2] * shade + specAdd))},${f.alpha})`,
           stroke: f.stroke,
           strokeW: f.strokeW,
         });
@@ -1936,7 +2033,26 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         canvas.style.display = "none";
         explodedImg.src = ASSETS.exploded_render;
         explodedImg.classList.add("show");
-        viewerCaption.textContent = "Exploded industrial-design assembly illustration · Switch to Studio 3D or Exploded 3D to rotate interactively";
+        viewerCaption.textContent = "Exploded industrial-design assembly illustration · Switch to Studio 3D or Mesh to rotate interactively";
+      } else if (mode === "mesh" && ASSETS.stl_mesh) {
+        explodedImg.classList.remove("show");
+        canvas.style.display = "block";
+        explodeTarget = 0;
+        explodeCurrent = 0;
+        viewerCaption.textContent = "Drag to rotate · True parametric triangulated STL mesh (single source of truth) · Dimensions in millimeters";
+        if (!loadedMeshFaces && !meshLoading) {
+          meshLoading = true;
+          fetch(ASSETS.stl_mesh)
+            .then((r) => r.arrayBuffer())
+            .then((buf) => {
+              loadedMeshFaces = parseStlBuffer(buf);
+              meshLoading = false;
+              draw3D();
+            })
+            .catch(() => { meshLoading = false; });
+        } else {
+          draw3D();
+        }
       } else {
         explodedImg.classList.remove("show");
         canvas.style.display = "block";
@@ -1949,6 +2065,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     document.getElementById("btn-studio").addEventListener("click", () => setViewerMode("studio"));
     document.getElementById("btn-exploded").addEventListener("click", () => setViewerMode("exploded"));
     document.getElementById("btn-xray").addEventListener("click", () => setViewerMode("xray"));
+
+    if (ASSETS.stl_mesh) {
+      const meshBtn = document.getElementById("btn-mesh");
+      meshBtn.style.display = "inline-block";
+      meshBtn.addEventListener("click", () => setViewerMode("mesh"));
+    }
 
     if (ASSETS.exploded_render) {
       const illusBtn = document.getElementById("btn-illustrated");
@@ -2434,11 +2556,15 @@ def render_dashboard_html(
 
     from .physics import is_direct_product_url
 
+    assets = discover_visual_assets(workspace, url_prefix=asset_url_prefix)
+    if asset_url_prefix and "stl_mesh" not in assets:
+        assets["stl_mesh"] = f"/api/mesh/{project.project_name}.stl"
+
     payload = {
         "project": project.to_dict(),
         "gates": gates,
         "analysis": analysis,
-        "visual_assets": discover_visual_assets(workspace, url_prefix=asset_url_prefix),
+        "visual_assets": assets,
         "verified_urls": {
             b.item: is_direct_product_url(b.order_url)
             for b in project.bom
@@ -2586,6 +2712,17 @@ def serve_dashboard(
                     if mime and cand.is_file() and cand.is_relative_to(ws):
                         self._send(200, mime, cand.read_bytes())
                         return
+
+            if self.path.startswith("/api/mesh/") and projects:
+                slug = self.path.split("/api/mesh/", 1)[1].strip("/")
+                if slug.endswith(".stl"):
+                    slug = slug[:-4]
+                pf = by_name.get(slug) or projects[0]
+                proj = load_project(pf)
+                from .geometry import build_parametric_stl_bytes
+
+                self._send(200, "application/octet-stream", build_parametric_stl_bytes(proj))
+                return
 
             if self.path == "/api/project" and projects:
                 proj = load_project(projects[0])

@@ -181,6 +181,31 @@ class TestUniversalEngineeringKernel(unittest.TestCase):
             self.assertTrue(clean["passed"], clean["issues"])
             self.assertEqual(len(clean["issues"]), 0, clean["issues"])
 
+    def test_parametric_stl_mesh_and_single_source_of_truth_viewer(self) -> None:
+        import struct
+        from phyre.geometry import build_parametric_stl_bytes
+        from phyre.web_ui import render_dashboard_html
+
+        for cat in (
+            "single-dose 64mm flat-burr rotary mill",
+            "countertop reverse osmosis water purifier",
+            "generic benchtop instrument",
+        ):
+            proj = make_synthetic_complete_project()
+            proj.category = cat
+            stl = build_parametric_stl_bytes(proj)
+            self.assertGreater(len(stl), 84)
+            tri_count = struct.unpack("<I", stl[80:84])[0]
+            self.assertGreater(tri_count, 20)
+            self.assertEqual(len(stl), 84 + tri_count * 50)
+
+        proj = make_synthetic_complete_project()
+        proj.category = "single-dose 64mm flat-burr rotary mill"
+        html_out = render_dashboard_html(proj, asset_url_prefix="/assets/test/")
+        self.assertIn("addOrientedCyl", html_out)
+        self.assertIn("parseStlBuffer", html_out)
+        self.assertIn("/api/mesh/", html_out)
+
 
 if __name__ == "__main__":
     unittest.main()

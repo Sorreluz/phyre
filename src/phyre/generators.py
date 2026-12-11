@@ -436,12 +436,13 @@ def render_cad_starter_script(project: PhysicalProject) -> str:
     )
     shell = shell.cut(spout_hole).cut(dial_hole)'''
     elif archetype == "rotary_grinder_enclosure":
-        feature_code = '''    # Archetype: rotary_grinder_enclosure (weighted base pedestal, coaxial burr bore, tilted chute, cup ring)
-    base_h = max(48.0, e.height_mm * 0.22)
-    barrel_r = min(e.width_mm * 0.44, 52.0)
-    barrel_len = e.depth_mm * 0.68
+        feature_code = '''    # Archetype: rotary_grinder_enclosure (weighted base pedestal, 15-deg tilted cylindrical barrel, burr bore, spout, cup ring)
+    base_h = max(36.0, min(48.0, e.height_mm * 0.145))
+    barrel_r = min(e.width_mm * 0.43, 52.0)
+    barrel_len = e.depth_mm * 0.66
+    barrel_z = base_h + (e.height_mm - base_h) * 0.56
 
-    # 1. Replace generic box with weighted flat pedestal base + solid coaxial drivetrain barrel
+    # 1. Weighted low-profile pedestal base with internal electronics cavity
     base = (
         cq.Workplane("XY")
         .box(e.width_mm, e.depth_mm, base_h, centered=(True, True, False))
@@ -455,41 +456,42 @@ def render_cad_starter_script(project: PhysicalProject) -> str:
     )
     base = base.cut(base_cavity)
 
-    # 2. Concentric machined barrel & single-setup bearing/burr bore elevated above the dosing deck
-    barrel_z = base_h + e.height_mm * 0.42
+    # 2. Concentric machined 15-degree forward-tilted cylindrical barrel & single-setup bearing/burr bore
     barrel = (
         cq.Workplane("XZ")
-        .workplane(offset=-barrel_len * 0.42)
+        .workplane(offset=-barrel_len * 0.5)
         .center(0.0, barrel_z)
         .circle(barrel_r)
         .extrude(barrel_len)
+        .rotate((0.0, 0.0, barrel_z), (1.0, 0.0, barrel_z), -15.0)
     )
     coaxial_bore = (
         cq.Workplane("XZ")
-        .workplane(offset=-barrel_len * 0.45)
+        .workplane(offset=-barrel_len * 0.55)
         .center(0.0, barrel_z)
         .circle(max(18.0, barrel_r * 0.64))
-        .extrude(barrel_len + 10.0)
+        .extrude(barrel_len + 12.0)
+        .rotate((0.0, 0.0, barrel_z), (1.0, 0.0, barrel_z), -15.0)
     )
     neck = (
         cq.Workplane("XY")
         .workplane(offset=base_h - 4.0)
-        .center(0.0, e.depth_mm * 0.14)
-        .box(e.width_mm * 0.62, e.depth_mm * 0.34, barrel_z - base_h + 12.0, centered=(True, True, False))
+        .center(0.0, e.depth_mm * 0.06)
+        .box(e.width_mm * 0.54, e.depth_mm * 0.22, barrel_z - base_h + 12.0, centered=(True, True, False))
     )
-    # 3. Top single-dose hopper feed throat and front base dial / display cutouts
+    # 3. Top cylindrical single-dose hopper feed throat and front base dial / display cutouts
     hopper_bore = (
         cq.Workplane("XY")
         .workplane(offset=barrel_z)
-        .center(0.0, -barrel_len * 0.12)
-        .circle(min(28.0, barrel_r * 0.55))
-        .extrude(barrel_r + 24.0)
+        .center(0.0, -barrel_len * 0.14)
+        .circle(min(28.0, barrel_r * 0.58))
+        .extrude(barrel_r + 36.0)
     )
     dial_cut = (
         cq.Workplane("XZ")
         .workplane(offset=-e.depth_mm / 2.0 - 2.0)
-        .center(e.width_mm * 0.24, base_h * 0.5)
-        .circle(11.0)
+        .center(e.width_mm * 0.22, base_h * 0.5)
+        .circle(10.5)
         .extrude(e.wall_mm + 6.0)
     )
     shell = base.union(neck).union(barrel).cut(coaxial_bore).cut(hopper_bore).cut(dial_cut)'''
