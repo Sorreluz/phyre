@@ -1691,6 +1691,41 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const carafeY = -hh + t + 12 + carafeH / 2;
         addCyl(faces, 0, carafeY, alcoveZ + spread * 1.15, carafeR, carafeH, 16, glassTint, { alpha: 0.48, stroke: "rgba(24,24,27,0.28)" });
         addCyl(faces, 0, carafeY + carafeH / 2 + 4, alcoveZ + spread * 1.15, carafeR * 0.88, 8, 16, alumDial, { stroke: "rgba(24,24,27,0.3)" });
+      } else if (isRotaryDry) {
+        // Precision Rotary Grinder / Drivetrain Architecture (pedestal base, coaxial barrel, brass dial, spout, 58mm cup)
+        const brass = [194, 158, 92];
+        const darkMetal = [56, 58, 64];
+        const baseH = Math.max(44, h * 0.2);
+        const neckY = -hh + baseH + (h - baseH) * 0.34;
+        const barrelY = -hh + baseH + (h - baseH) * 0.62;
+        const barrelLen = d * 0.66;
+
+        // Weighted matte charcoal pedestal base + front OLED strip + rotary speed dial
+        addBox(faces, 0, -hh + baseH / 2, 0, w, baseH, d, darkMetal, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.3)" });
+        addBox(faces, -w * 0.14, -hh + baseH * 0.5, hd + 1, w * 0.42, 16, 4, charcoal);
+        addCyl(faces, w * 0.28, -hh + baseH * 0.5, hd + 6, 12, 12, 14, alumDial, { stroke: "rgba(24,24,27,0.35)" });
+
+        // Angled structural rear riser column connecting base to coaxial barrel
+        addBox(faces, 0, neckY, -d * 0.16, w * 0.66, (h - baseH) * 0.68, d * 0.34, darkMetal, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.28)" });
+
+        // Coaxial machined drivetrain barrel + rear brushless motor block (slides back in Exploded 3D)
+        addBox(faces, 0, barrelY, -d * 0.04, w * 0.84, w * 0.84, barrelLen, darkMetal, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.3)" });
+        addBox(faces, 0, barrelY, -d * 0.36 - spread * 0.9, w * 0.7, w * 0.7, d * 0.32, charcoal, { stroke: "rgba(24,24,27,0.45)" });
+
+        // Front knurled brass micrometer collar + 64mm flat burr chamber (slides forward in Exploded 3D)
+        addBox(faces, 0, barrelY, barrelLen * 0.46 + spread * 0.85, w * 0.88, w * 0.88, 26, brass, { stroke: "rgba(24,24,27,0.35)" });
+        addBox(faces, 0, barrelY, barrelLen * 0.32 + spread * 0.42, w * 0.62, w * 0.62, 14, alumDial, { stroke: "rgba(24,24,27,0.3)" });
+
+        // Top single-dose bean hopper + machined lid (lifts up in Exploded 3D)
+        addCyl(faces, 0, barrelY + w * 0.42 + 24 + spread * 0.7, -d * 0.02, w * 0.3, 44, 16, darkMetal, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.3)" });
+        addCyl(faces, 0, barrelY + w * 0.42 + 48 + spread * 1.15, -d * 0.02, w * 0.32, 8, 16, slate, { stroke: "rgba(24,24,27,0.35)" });
+
+        // Short bare 316L stainless exit spout + 58mm machined aluminum dosing cup on front deck
+        addBox(faces, 0, barrelY - w * 0.38, barrelLen * 0.48 + spread * 0.85, 22, 34, 24, alumDial, { stroke: "rgba(24,24,27,0.35)" });
+        const cupH = Math.max(56, (barrelY - w * 0.52) - (-hh + baseH) - 10);
+        const cupY = -hh + baseH + cupH / 2;
+        addCyl(faces, 0, cupY, hd - w * 0.36 + spread * 1.0, Math.min(w * 0.28, 32), cupH, 16, darkMetal, { stroke: "rgba(24,24,27,0.35)" });
+        addCyl(faces, 0, -hh + baseH + 3, hd - w * 0.36, Math.min(w * 0.31, 35), 5, 16, brass, { stroke: "rgba(24,24,27,0.3)" });
       } else {
         // Back panel
         addBox(faces, 0, 0, -hd + t / 2 - spread * 0.85, w, h, t, stone, { alpha: shellAlpha, stroke: "rgba(24,24,27,0.18)" });

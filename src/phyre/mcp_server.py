@@ -714,8 +714,12 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
                 depth_mm=float(args["depth_mm"]),
                 height_mm=float(args["height_mm"]),
                 wall_mm=float(args.get("wall_mm", project.enclosure.wall_mm)),
-                notes=args.get("notes", project.enclosure.notes),
+                notes=args.get("notes", args.get("enclosure_notes", project.enclosure.notes)),
             )
+        if "hydraulic_or_mechanical_mermaid" in args:
+            project.hydraulic_or_mechanical_mermaid = str(args["hydraulic_or_mechanical_mermaid"])
+        if "electrical_mermaid" in args:
+            project.electrical_mermaid = str(args["electrical_mermaid"])
         if "firmware_state_machine" in args:
             project.firmware_state_machine = list(args["firmware_state_machine"])
         if "build_goal" in args:

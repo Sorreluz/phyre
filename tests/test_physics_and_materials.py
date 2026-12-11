@@ -439,6 +439,51 @@ class TestPhysicsAndMaterials(unittest.TestCase):
         self.assertFalse(bad_fw["passed"])
         self.assertTrue(bad_fw["errors"])
 
+    def test_rotary_mechanical_domain_wiring_and_cad_archetype(self) -> None:
+        from phyre.generators import build_wiring_rows, render_cad_starter_script
+        from phyre.retrospective import audit_engine_gaps
+        from phyre.verification import verify_generated_artifacts
+
+        proj = make_synthetic_complete_project()
+        proj.category = "single-dose 64mm flat-burr rotary mill"
+        proj.target_product_name = "SynthMill-64"
+        proj.enclosure = EnclosureDimensions(width_mm=120.0, depth_mm=240.0, height_mm=305.0, wall_mm=3.0)
+        proj.bom = [
+            BOMItem("Drivetrain", "24V 200W Brushless Motor", "24V DC (200W) 1500 RPM", 1, 120.0, 45.0, part_code="P01", part_number="SYN-MTR", order_url="https://example.com/products/motor-24v"),
+            BOMItem("Grind Chamber", "64mm Hardened Steel Burrs", "64 mm flat burr pair", 1, 65.0, 18.0, part_code="P02", part_number="SYN-BURR", order_url="https://example.com/products/burrs-64"),
+            BOMItem("Mechanical", "6202-2RS Sealed Ball Bearings", "15x35x11 mm sealed bearings", 2, 7.0, 2.0, part_code="P03", part_number="SYN-BRG", order_url="https://example.com/products/bearing-6202"),
+            BOMItem("Mechanical", "Metric Screw & Standoff Kit", "M4 screws for motor and burr mounting", 1, 9.0, 1.5, part_code="P04", part_number="SYN-SCR", order_url="https://example.com/products/screws-m4"),
+            BOMItem("Electronics", "24V 280W Desktop Power Brick", "24V DC 280W UL Class II supply", 1, 85.0, 22.0, part_code="P05", part_number="SYN-PSU", order_url="https://example.com/products/psu-280"),
+            BOMItem("Electronics", "5V Step-Down Voltage Regulator", "24V to 5V 5A buck converter", 1, 20.0, 3.0, part_code="P06", part_number="SYN-REG", order_url="https://example.com/products/reg-5v"),
+            BOMItem("Electronics", "ESP32-S3 Controller Board", "Dual-core 3.3V microcontroller", 1, 15.0, 3.5, part_code="P07", part_number="SYN-MCU", order_url="https://example.com/products/esp32"),
+            BOMItem("Sensors", "Hopper Lid Safety Interlock Switch", "Snap-action microswitch cuts motor on lid open", 1, 3.0, 0.6, part_code="P08", part_number="SYN-SW", order_url="https://example.com/products/switch"),
+            BOMItem("Grind Chamber", "Machined Burr Carrier & Brass Dial Collar", "CNC rotary carrier with micrometer dial collar", 1, 90.0, 22.0, part_code="C01", acquisition_type="custom_fabricated"),
+        ]
+
+        wiring = build_wiring_rows(proj)
+        by_name = {r["component"]: r for r in wiring}
+        # Passive mechanical parts must NOT leak into electrical wiring
+        self.assertNotIn("64mm Hardened Steel Burrs", by_name)
+        self.assertNotIn("6202-2RS Sealed Ball Bearings", by_name)
+        self.assertNotIn("Metric Screw & Standoff Kit", by_name)
+        self.assertNotIn("Machined Burr Carrier & Brass Dial Collar", by_name)
+        # Active electrical parts must classify cleanly
+        self.assertEqual(by_name["5V Step-Down Voltage Regulator"]["role"], "power")
+        self.assertEqual(by_name["Hopper Lid Safety Interlock Switch"]["role"], "sensor")
+        self.assertEqual(by_name["24V 200W Brushless Motor"]["role"], "actuator")
+
+        cad_src = render_cad_starter_script(proj)
+        self.assertIn("rotary_grinder_enclosure", cad_src)
+        verif = verify_generated_artifacts(proj)
+        self.assertTrue(verif["passed"], verif)
+        self.assertEqual(verif["firmware_cpp"]["warnings"], [])
+
+        audit = audit_engine_gaps(proj)
+        self.assertEqual(audit["domain"], "rotary_mechanical")
+        gap_ids = {g["id"] for g in audit["gaps"]}
+        self.assertNotIn("wiring_unclassified_components", gap_ids)
+        self.assertNotIn("cad_generic_fallback_rotary_mechanical", gap_ids)
+
 
 if __name__ == "__main__":
     unittest.main()

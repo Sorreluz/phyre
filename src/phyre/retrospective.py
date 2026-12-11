@@ -408,9 +408,22 @@ def run_retrospective(
     """Run the end-of-project self-improvement audit, update local learnings, and write ENGINE_IMPROVEMENTS.md."""
     report = audit_engine_gaps(project, workspace=workspace)
     saved_learnings_path: str | None = None
+    effective_learnings_path: str | Path | None = learnings_path
     if persist_learning:
-        saved_learnings_path = str(record_retrospective_learning(report, learnings_path=learnings_path))
-    learnings = load_learnings(learnings_path)
+        try:
+            saved_learnings_path = str(
+                record_retrospective_learning(report, learnings_path=learnings_path)
+            )
+        except OSError:
+            fallback = Path("/tmp/phyre-learnings.json")
+            try:
+                saved_learnings_path = str(
+                    record_retrospective_learning(report, learnings_path=fallback)
+                )
+                effective_learnings_path = fallback
+            except OSError:
+                saved_learnings_path = None
+    learnings = load_learnings(effective_learnings_path)
 
     report_md_path: str | None = None
     if workspace:

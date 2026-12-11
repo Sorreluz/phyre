@@ -309,8 +309,16 @@ def _detect_cad_features(project: PhysicalProject) -> dict[str, object]:
         and not is_rotary_dry
         and any(k in low for k in ("osmosis", "water", "carafe", "pump", "espresso", "fluid", "reservoir"))
     )
+    if fan_count >= 2:
+        archetype = "air_fan_enclosure"
+    elif is_rotary_dry:
+        archetype = "rotary_grinder_enclosure"
+    elif is_water:
+        archetype = "water_dispenser_enclosure"
+    else:
+        archetype = "generic_shell"
     return {
-        "archetype": "air_fan_enclosure" if fan_count >= 2 else ("water_dispenser_enclosure" if is_water else "generic_shell"),
+        "archetype": archetype,
         "fan_count": fan_count,
         "fan_dia": fan_dia,
         "has_side_filters": has_side_filters,
@@ -427,6 +435,64 @@ def render_cad_starter_script(project: PhysicalProject) -> str:
         .extrude(e.wall_mm + 6.0)
     )
     shell = shell.cut(spout_hole).cut(dial_hole)'''
+    elif archetype == "rotary_grinder_enclosure":
+        feature_code = '''    # Archetype: rotary_grinder_enclosure (weighted base pedestal, coaxial burr bore, tilted chute, cup ring)
+    base_h = max(48.0, e.height_mm * 0.22)
+    barrel_r = min(e.width_mm * 0.44, 52.0)
+    barrel_len = e.depth_mm * 0.68
+
+    # 1. Replace generic box with weighted flat pedestal base + solid coaxial drivetrain barrel
+    base = (
+        cq.Workplane("XY")
+        .box(e.width_mm, e.depth_mm, base_h, centered=(True, True, False))
+        .edges("|Z")
+        .fillet(min(8.0, e.width_mm * 0.06))
+    )
+    base_cavity = (
+        cq.Workplane("XY")
+        .workplane(offset=e.wall_mm)
+        .box(e.width_mm - 2.0 * e.wall_mm, e.depth_mm - 2.0 * e.wall_mm, base_h - e.wall_mm - 6.0, centered=(True, True, False))
+    )
+    base = base.cut(base_cavity)
+
+    # 2. Concentric machined barrel & single-setup bearing/burr bore elevated above the dosing deck
+    barrel_z = base_h + e.height_mm * 0.42
+    barrel = (
+        cq.Workplane("XZ")
+        .workplane(offset=-barrel_len * 0.42)
+        .center(0.0, barrel_z)
+        .circle(barrel_r)
+        .extrude(barrel_len)
+    )
+    coaxial_bore = (
+        cq.Workplane("XZ")
+        .workplane(offset=-barrel_len * 0.45)
+        .center(0.0, barrel_z)
+        .circle(max(18.0, barrel_r * 0.64))
+        .extrude(barrel_len + 10.0)
+    )
+    neck = (
+        cq.Workplane("XY")
+        .workplane(offset=base_h - 4.0)
+        .center(0.0, e.depth_mm * 0.14)
+        .box(e.width_mm * 0.62, e.depth_mm * 0.34, barrel_z - base_h + 12.0, centered=(True, True, False))
+    )
+    # 3. Top single-dose hopper feed throat and front base dial / display cutouts
+    hopper_bore = (
+        cq.Workplane("XY")
+        .workplane(offset=barrel_z)
+        .center(0.0, -barrel_len * 0.12)
+        .circle(min(28.0, barrel_r * 0.55))
+        .extrude(barrel_r + 24.0)
+    )
+    dial_cut = (
+        cq.Workplane("XZ")
+        .workplane(offset=-e.depth_mm / 2.0 - 2.0)
+        .center(e.width_mm * 0.24, base_h * 0.5)
+        .circle(11.0)
+        .extrude(e.wall_mm + 6.0)
+    )
+    shell = base.union(neck).union(barrel).cut(coaxial_bore).cut(hopper_bore).cut(dial_cut)'''
     else:
         feature_code = '''    # Archetype: generic_shell (top control bezel opening and rear power entry slot)
     bezel_cut = (
@@ -507,6 +573,14 @@ if __name__ == "__main__":
 '''
 
 
+def _has_word(text: str, *words: str) -> bool:
+    """Case-insensitive word-boundary match so e.g. 'led' never matches 'sealed'."""
+    for w in words:
+        if re.search(rf"(?<![a-z0-9]){re.escape(w)}(?![a-z0-9])", text, re.IGNORECASE):
+            return True
+    return False
+
+
 def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
     """Build deterministic pin-mapped bench-prototype wiring rows from BOM parts."""
     rows: list[dict[str, str]] = []
@@ -518,45 +592,118 @@ def build_wiring_rows(project: PhysicalProject) -> list[dict[str, str]]:
 
     for b in project.bom:
         sub = b.subsystem.lower()
+        name_low = b.item.lower()
         text = f"{b.item} {b.specification}".lower()
-        if sub in ("mechanical", "packaging", "vessel", "filtration", "fluidics", "plumbing") and not any(
-            k in text for k in ("sensor", "led", "uv", "motor", "fan", "pump", "valve", "solenoid", "heater", "switch")
-        ):
+
+        # Skip passive mechanical, fastener, filtration, vessel, and grind-chamber hardware
+        # unless the component's own name indicates an electrical/electronic device.
+        is_electrical_name = _has_word(
+            name_low,
+            "sensor",
+            "probe",
+            "switch",
+            "microswitch",
+            "interlock",
+            "led",
+            "uv",
+            "motor",
+            "fan",
+            "pump",
+            "valve",
+            "solenoid",
+            "heater",
+            "controller",
+            "esp32",
+            "mcu",
+            "board",
+            "pcba",
+            "power",
+            "adapter",
+            "psu",
+            "brick",
+            "regulator",
+            "buck",
+            "oled",
+            "display",
+            "screen",
+            "encoder",
+            "ionizer",
+        )
+        is_passive_hardware = _has_word(
+            name_low,
+            "bearing",
+            "bearings",
+            "burr",
+            "burrs",
+            "screw",
+            "screws",
+            "fastener",
+            "fasteners",
+            "hardware kit",
+            "standoff",
+            "gasket",
+            "tubing",
+            "carafe",
+            "tank",
+            "chassis",
+            "barrel",
+            "frame",
+            "enclosure",
+            "carrier",
+            "chute",
+            "cup",
+            "membrane",
+            "housing",
+            "pre-filter",
+            "mineralizer",
+        )
+        if is_passive_hardware and not is_electrical_name:
+            continue
+        if sub in ("mechanical", "packaging", "vessel", "filtration", "fluidics", "plumbing", "grind chamber") and not is_electrical_name:
             continue
 
-        # Order matters: classify power supply and central controller BEFORE actuators
-        # (so e.g. "Controller + 24V Pump/Solenoid Driver Board" stays Central Microcontroller Board).
-        if any(k in text for k in ("adapter", "power supply", "psu", "power brick")):
+        # Order matters:
+        # 1. Power supplies & DC-DC voltage regulators
+        # 2. Central controller / carrier PCB
+        # 3. Safety switches, interlocks & sensors (before actuators so "switch cuts motor" stays sensor)
+        # 4. Active power actuators (motors, pumps, fans, solenoids, heaters)
+        # 5. User interface (OLED, rotary encoder, buttons)
+        if _has_word(name_low, "adapter", "power supply", "psu", "power brick", "desktop supply"):
             rail = "Main Direct-Current Input"
             pin = "VIN / GND"
             sig = "Power Input to Main Bus and Voltage Regulator (VIN / GND)"
             role = "power"
-        elif any(k in text for k in ("esp32", "mcu", "controller", "microcontroller", "pcba", "main board", "driver board")):
+        elif _has_word(name_low, "step-down", "step down", "buck", "voltage regulator", "dc-dc"):
+            rail = "5-Volt / 3.3-Volt Regulated Output"
+            pin = "24V IN -> 5V OUT"
+            sig = "Regulated Logic Power Rail for Controller and Sensors"
+            role = "power"
+        elif _has_word(name_low, "esp32", "mcu", "controller", "microcontroller", "pcba", "main board", "driver board", "carrier board"):
             rail = "3.3-Volt Regulated"
             pin = "MCU Core"
             sig = "Central Microcontroller Board (3.3V / 5V / GND)"
             role = "controller"
-        elif any(k in text for k in ("fan", "pump", "solenoid", "valve", "uv", "heater", "motor")):
+        elif _has_word(name_low, "microswitch", "interlock", "limit switch", "safety switch", "sensor", "probe", "tds", "pm2.5", "voc", "optical", "float", "load cell", "flow", "pressure", "temp") or _has_word(text, "microswitch", "interlock", "limit switch"):
+            gpio = sensor_pins[sen_idx % len(sensor_pins)]
+            sen_idx += 1
+            rail = "3.3-Volt or 5-Volt Regulated"
+            pin = f"GPIO {gpio}"
+            sig = f"{pin} Sensor / Safety Interlock Input (Pull-Up / Analog)"
+            role = "sensor"
+        elif _has_word(name_low, "fan", "fans", "pump", "solenoid", "valve", "uv", "heater", "motor", "blower", "ionizer"):
             gpio = actuator_pins[act_idx % len(actuator_pins)]
             act_idx += 1
             rail = "Main Direct-Current Bus (12V/24V)"
             pin = f"GPIO {gpio}"
             sig = f"{pin} MOSFET / Speed Control Gate + Return Ground"
             role = "actuator"
-        elif any(k in text for k in ("oled", "display", "screen", "rotary", "encoder", "dial", "button")):
+        elif _has_word(name_low, "oled", "display", "screen", "rotary", "encoder", "dial", "button"):
             rail = "3.3-Volt Logic Rail"
             pin = "GPIO 21/22 (I2C) + GPIO 18/19/5"
             sig = f"Display {pin} (Two-Wire Bus + Dial Push Switch)"
             role = "ui"
-        elif any(k in text for k in ("sensor", "probe", "tds", "pm2.5", "voc", "optical", "float", "load cell", "flow", "pressure", "temp")):
-            gpio = sensor_pins[sen_idx % len(sensor_pins)]
-            sen_idx += 1
-            rail = "3.3-Volt or 5-Volt Regulated"
-            pin = f"GPIO {gpio}"
-            sig = f"{pin} Sensor / Safety Input (Analog, Digital, or Serial)"
-            role = "sensor"
         else:
-            matched_hint = next((hint for kw, hint in learned_hints.items() if kw in text), None)
+            matched_hint = next((hint for kw, hint in learned_hints.items() if _has_word(text, kw)), None)
             if matched_hint:
                 gpio = sensor_pins[sen_idx % len(sensor_pins)]
                 sen_idx += 1
@@ -664,8 +811,8 @@ def render_firmware_starter_cpp(project: PhysicalProject) -> str:
         sensor_consts.append(("PIN_SAFETY_SENSOR", "safety"))
 
     pin_lines.append("constexpr int PIN_USER_DIAL_BTN = 5;   // Start / mode push button on rotary dial")
-    pin_lines.append("constexpr int PIN_I2C_SDA       = 21;  // Display / sensor two-wire data")
-    pin_lines.append("constexpr int PIN_I2C_SCL       = 22;  // Display / sensor two-wire clock")
+    pin_lines.append("[[maybe_unused]] constexpr int PIN_I2C_SDA = 21;  // Display / sensor two-wire data")
+    pin_lines.append("[[maybe_unused]] constexpr int PIN_I2C_SCL = 22;  // Display / sensor two-wire clock")
 
     state_comments = "\n".join(f" * {i + 1}. {desc}" for i, (_, desc) in enumerate(state_entries))
     enum_body = ",\n".join(f"  {ident}" for ident, _ in state_entries)
