@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import os
-import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from fixtures import make_synthetic_complete_project
 from phyre.compliance import run_compliance_check
@@ -18,7 +14,7 @@ from phyre.mcp_server import dispatch_tool
 from phyre.models import BOMItem, EnclosureDimensions, ValidationTest
 from phyre.physics import run_physical_sanity_checks
 from phyre.pipeline import init_workspace, save_project
-from phyre.web_ui import build_supplier_url, execute_local_action
+from phyre.web_ui import build_supplier_url
 
 
 class TestPhysicsAndMaterials(unittest.TestCase):
@@ -121,47 +117,15 @@ class TestPhysicsAndMaterials(unittest.TestCase):
             self.assertIn("Parts &amp; tools before you start", dash_html)
             self.assertIn("Exploded", dash_html)
             self.assertIn("Measure on your desk", dash_html)
-            self.assertIn("Stage parts order", dash_html)
-            self.assertIn("Build &amp; upload code", dash_html)
             self.assertNotIn("Copy prompt", dash_html)
             self.assertNotIn("Automated agent", dash_html)
+            self.assertNotIn("Stage parts order", dash_html)
+            self.assertNotIn("/api/action", dash_html)
 
-            # Verify direct supplier URLs and safe local step automation (server builds agent instructions)
+            # Verify direct supplier URLs
             self.assertIn("digikey.com", build_supplier_url("Sensor", "3.3V", "DigiKey"))
             self.assertIn("mcmaster.com", build_supplier_url("Gasket", "EPDM", "McMaster-Carr"))
             self.assertIn("sendcutsend.com", build_supplier_url("Frame", "1mm", "SendCutSend"))
-
-            pf = save_project(proj, tmp)
-            with mock.patch.dict(os.environ, {"PHYRE_AGENT_CMD": "none"}):
-                res_step1 = execute_local_action(pf, "run_step", {"step": 1})
-                self.assertTrue(res_step1["ok"])
-                self.assertFalse(res_step1["dispatch"]["dispatched"])
-                self.assertTrue((Path(tmp) / "order_manifest.json").is_file())
-                task1_text = (Path(tmp) / "agent_runs" / "step_1_task.json").read_text(encoding="utf-8")
-                self.assertIn("order_manifest.json", task1_text)
-
-                res_step3 = execute_local_action(pf, "run_step", {"step": 3})
-                self.assertTrue(res_step3["ok"])
-                self.assertTrue((Path(tmp) / "wiring_netlist.json").is_file())
-
-                res_step5 = execute_local_action(pf, "run_step", {"step": 5})
-                self.assertTrue(res_step5["ok"])
-
-            # Verify custom autonomous agent dispatch writes log output
-            echo_cmd = f'"{sys.executable}" -c "import sys; print(sys.argv[1])"'
-            with mock.patch.dict(os.environ, {"PHYRE_AGENT_CMD": echo_cmd}):
-                res_dispatch = execute_local_action(pf, "run_step", {"step": 1, "instruction": "Automated test"})
-                self.assertTrue(res_dispatch["ok"])
-                self.assertTrue(res_dispatch["dispatch"]["dispatched"])
-                log_path = Path(res_dispatch["dispatch"]["log_file"])
-                for _ in range(20):
-                    if log_path.is_file() and "Automated test" in log_path.read_text(encoding="utf-8"):
-                        break
-                    time.sleep(0.05)
-                self.assertIn("Automated test", log_path.read_text(encoding="utf-8"))
-
-            res_bad = execute_local_action(pf, "rm_rf_invalid")
-            self.assertFalse(res_bad["ok"])
 
 
 if __name__ == "__main__":

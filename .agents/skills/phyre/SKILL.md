@@ -41,15 +41,24 @@ Every Stage 3 proposal MUST pass `phyre_red_team_audit` before entering the spec
 1. Resolve subsystem conflicts via `phyre_record_tradeoff`.
 2. Supply mechanical/hydraulic and electrical Mermaid schematics.
 
-### Stage 6: Hardware-as-Code (BOM & CAD)
-1. Record every component via `phyre_record_bom_item` (prototype, 1k, and 10k unit costs).
-2. Run `phyre_analyze_project` to check margin viability against distribution multipliers (3.2x DTC, 4.5x wholesale).
+### Stage 6: Hardware-as-Code (Parts List, Enclosure & Physics Check)
+1. Call `phyre_set_materials_and_physics` with governing physical limits and raw commodity material masses (use `phyre_lookup_material` for reference commodity prices).
+2. Record every prototype and production component via `phyre_record_bom_item` (prototype, 1k, and 10k unit costs).
+3. Set exact outer enclosure dimensions and controller operating states via `phyre_set_enclosure_and_firmware`.
+4. Run `phyre_analyze_project` and confirm `physical_sanity.passed` is true (zero enclosure fit errors, zero parallel fan-array overflows, realistic loaded performance, and adequate power supply wattage). Fix any geometry or physics contradictions before proceeding.
 
-### Stage 7: Physical Validation & Compilation
+### Stage 7: Autonomous Prototype Execution & Human Build Manual
+Drive every software, file-generation, and sourcing step automatically without asking the human to copy prompts or press workflow buttons:
 1. Record bench tests closing Stage 1 physical unknowns via `phyre_record_validation_test`.
-2. Run `phyre_check_compliance` (`strict=true`) to verify zero forbidden binary files, 100% cited `VERIFIED` claims, and passing FTO/Constraint gates.
-3. Run `phyre_compile_dossier` to emit `DOSSIER.md`, `bom_should_cost.csv`, `cad_starter.py`, and `dashboard.html`.
+2. Run `phyre_check_compliance` (`strict=true`) to verify zero forbidden binary files, 100% cited `VERIFIED` claims, zero geometry errors, and passing patent/constraint gates.
+3. Run `phyre_compile_dossier` to emit `DOSSIER.md`, `bom_should_cost.csv`, `cad_starter.py`, `wiring_guide.csv`, `firmware_starter.cpp`, and the visual human Build Manual (`dashboard.html`).
+4. **Drive build preparation automatically step by step:**
+   - **Parts sourcing:** Check in-stock availability for every item in the parts list, swap drop-in equivalents if unavailable, and stage supplier shopping carts using your available browser or ordering tools—pause ONLY for the human to approve payment checkout.
+   - **Enclosure fabrication:** Expand `cad_starter.py` with fastener holes, component cutouts, and gasket flanges, export fabrication cut files if a 3D engine is installed, and stage a fabrication quote for human checkout approval.
+   - **Electronics & controller program:** Expand `wiring_guide.csv` into a complete pin-mapped circuit layout and complete `firmware_starter.cpp` with real sensor drivers and safety lockouts; upload directly once the human connects the board by cable.
+   - **Visual human guide:** Launch `phyre ui <workspace>` so the human has the clean, visual IKEA-style Build Manual (exploded 3D frame, mechanical placement drawings, wiring diagram, power-on sequence, and desk checklist).
+   - **Revision 2 iteration:** Once the human reports measured bench results, record the verified measurements in `project.json`, re-run `phyre_analyze_project`, and recompile updated build files.
 
 ## Output Discipline
-- Keep language concise and scientific.
-- Never claim OSINT replaces physical prototyping or formal patent counsel review.
+- Keep language concise, neutral, and plain (avoid unnecessary acronyms in human-facing summaries).
+- Never claim public research replaces physical prototyping or formal patent counsel review.

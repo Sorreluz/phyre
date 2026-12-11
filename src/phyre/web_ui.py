@@ -4,18 +4,11 @@ from __future__ import annotations
 
 import html
 import json
-import os
-import platform
-import shlex
-import shutil
-import subprocess
-import sys
 import threading
 import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
 
 from .analysis import run_full_analysis
 from .models import PhysicalProject
@@ -43,337 +36,6 @@ def build_supplier_url(item: str, specification: str, sourcing_channel: str) -> 
     if "amazon" in chan:
         return f"https://www.amazon.com/s?k={q}"
     return f"https://www.google.com/search?tbm=shop&q={q}"
-
-
-def detect_local_agent_runner() -> tuple[str, list[str]] | None:
-    """Detect an autonomous agent command from PHYRE_AGENT_CMD or local PATH."""
-    raw = os.environ.get("PHYRE_AGENT_CMD")
-    if raw is not None:
-        custom = raw.strip()
-        if not custom or custom.lower() in {"none", "off", "false", "0"}:
-            return None
-        parts = shlex.split(custom)
-        if parts:
-            return (parts[0], parts)
-        return None
-    for name, args in (
-        ("claude", ["claude", "-p"]),
-        ("codex", ["codex", "exec"]),
-        ("gemini", ["gemini", "-p"]),
-    ):
-        found = shutil.which(name)
-        if found:
-            return (name, [found, *args[1:]])
-    return None
-
-
-_ACTIVE_AGENT_PROCS: list[subprocess.Popen[Any]] = []
-
-
-def _default_step_instruction(project: PhysicalProject, step: int) -> str:
-    """Generate the backend autonomous agent instruction from project data."""
-    name = project.target_product_name or project.project_name
-    enc = project.enclosure
-    if step == 1:
-        return (
-            f"Read order_manifest.json for {name} ({len(project.bom)} parts), verify in-stock "
-            "availability, swap drop-in equivalents if unavailable, add items to supplier shopping "
-            "carts, and return staged cart links for checkout approval."
-        )
-    if step == 2:
-        return (
-            f"Expand cad_starter.py for {name} ({enc.width_mm} x {enc.depth_mm} x {enc.height_mm} mm, "
-            f"{enc.wall_mm} mm wall) with exact fastener holes, component cutouts, gasket flanges, "
-            "and flat-pattern cut files; upload to a fabrication shop and stage the quote."
-        )
-    if step == 3:
-        return (
-            f"Convert wiring_netlist.json and wiring_guide.csv for {name} into a complete "
-            "pin-mapped circuit schematic and two-layer circuit board layout with reverse-polarity "
-            "protection and enclosure mounting holes."
-        )
-    if step == 4:
-        return (
-            f"Complete controller_sketch/controller_sketch.ino for {name} with real sensor drivers, "
-            "closed-loop speed control, display output, and hardware fault lockouts, then compile "
-            "and upload to the connected board."
-        )
-    if step == 5:
-        return (
-            f"Ingest measured bench test results into project.json for {name}, upgrade unverified "
-            "parameters to verified values, re-run physical sanity checks, and generate Revision 2 updates."
-        )
-    return f"Execute build automation step {step} for {name}."
-
-
-def dispatch_agent_step(
-    workspace: Path,
-    step_num: int,
-    instruction: str,
-    context_files: list[str],
-) -> dict[str, Any]:
-    """Persist a structured task packet and launch a local autonomous agent if available."""
-    runs_dir = workspace / "agent_runs"
-    runs_dir.mkdir(parents=True, exist_ok=True)
-
-    task_file = runs_dir / f"step_{step_num}_task.json"
-    task_file.write_text(
-        json.dumps(
-            {
-                "step": step_num,
-                "workspace": str(workspace),
-                "instruction": instruction,
-                "context_files": context_files,
-            },
-            indent=2,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
-
-    runner = detect_local_agent_runner()
-    if not runner:
-        return {
-            "dispatched": False,
-            "runner": None,
-            "task_file": str(task_file),
-            "log_file": None,
-        }
-
-    runner_name, base_cmd = runner
-    log_file = runs_dir / f"step_{step_num}.log"
-    full_prompt = (
-        f"Workspace: {workspace}\n"
-        f"Relevant files: {', '.join(context_files)}\n"
-        f"Task (Step {step_num}): {instruction}"
-    )
-    _ACTIVE_AGENT_PROCS[:] = [p for p in _ACTIVE_AGENT_PROCS if p.poll() is None]
-    with log_file.open("w", encoding="utf-8") as fh:
-        proc = subprocess.Popen(  # noqa: S603
-            [*base_cmd, full_prompt],
-            cwd=str(workspace),
-            stdout=fh,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-    _ACTIVE_AGENT_PROCS.append(proc)
-    return {
-        "dispatched": True,
-        "runner": runner_name,
-        "pid": proc.pid,
-        "task_file": str(task_file),
-        "log_file": str(log_file),
-    }
-
-
-def execute_local_action(
-    project_file: Path,
-    action: str,
-    payload: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Execute a safe allowlisted local prototype action inside the project workspace."""
-    workspace = project_file.parent.resolve()
-    project = load_project(project_file)
-    data = payload or {}
-
-    if action == "run_step":
-        step = int(data.get("step", 0))
-        instruction = str(data.get("instruction", "")).strip() or _default_step_instruction(project, step)
-        context_files = [str(project_file)]
-        local_summary = ""
-
-        if step == 1:
-            manifest_path = workspace / "order_manifest.json"
-            manifest = [
-                {
-                    "subsystem": b.subsystem,
-                    "component": b.item,
-                    "specification": b.specification,
-                    "quantity": b.proto_qty,
-                    "unit_usd": b.proto_unit_usd,
-                    "supplier": b.sourcing_channel,
-                    "order_url": build_supplier_url(b.item, b.specification, b.sourcing_channel),
-                }
-                for b in project.bom
-            ]
-            manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-            context_files.append(str(manifest_path))
-            local_summary = f"Prepared order manifest ({len(manifest)} parts) in {manifest_path.name}."
-        elif step == 2:
-            res_3d = execute_local_action(project_file, "export_3d")
-            context_files.append(str(workspace / "cad_starter.py"))
-            local_summary = res_3d["message"]
-        elif step == 3:
-            from .generators import build_wiring_rows, render_wiring_guide_csv
-
-            w_csv = workspace / "wiring_guide.csv"
-            w_json = workspace / "wiring_netlist.json"
-            w_csv.write_text(render_wiring_guide_csv(project), encoding="utf-8")
-            w_json.write_text(json.dumps(build_wiring_rows(project), indent=2) + "\n", encoding="utf-8")
-            context_files.extend([str(w_csv), str(w_json)])
-            local_summary = f"Generated wiring table and netlist ({w_json.name})."
-        elif step == 4:
-            res_flash = execute_local_action(project_file, "flash_board")
-            context_files.append(str(workspace / "controller_sketch" / "controller_sketch.ino"))
-            local_summary = res_flash["message"]
-        elif step == 5:
-            from .generators import compile_project_artifacts
-
-            compile_project_artifacts(project, workspace)
-            report = run_full_analysis(project)
-            sanity = report["physical_sanity"]
-            local_summary = (
-                f"Re-verified project ({sanity['error_count']} geometry errors, "
-                f"{sanity['warning_count']} warnings) and refreshed all build files."
-            )
-        else:
-            return {"ok": False, "action": action, "message": f"Unknown step: {step}"}
-
-        dispatch = dispatch_agent_step(workspace, step, instruction, context_files)
-        if dispatch["dispatched"]:
-            msg = (
-                f"{local_summary} Dispatched automatically to {dispatch['runner']} "
-                f"(log: agent_runs/step_{step}.log)."
-            )
-        else:
-            msg = (
-                f"{local_summary} Saved task packet (agent_runs/step_{step}_task.json). "
-                "Set PHYRE_AGENT_CMD to connect your autonomous agent runner."
-            )
-        return {
-            "ok": True,
-            "action": action,
-            "step": step,
-            "message": msg,
-            "dispatch": dispatch,
-        }
-
-    if action == "compile":
-        from .generators import compile_project_artifacts
-
-        files = compile_project_artifacts(project, workspace)
-        return {
-            "ok": True,
-            "action": action,
-            "message": f"Updated {len(files)} prototype files in {workspace}",
-            "files": files,
-        }
-
-    if action == "export_3d":
-        from .generators import render_cad_starter_script
-
-        cad_script = workspace / "cad_starter.py"
-        cad_script.write_text(render_cad_starter_script(project), encoding="utf-8")
-        try:
-            __import__("cadquery")
-        except ImportError:
-            return {
-                "ok": False,
-                "action": action,
-                "message": (
-                    f"Saved 3D script to {cad_script}. To export the 3D file locally, install the "
-                    "3D engine once (`pip install cadquery`) and click Build & quote frame again."
-                ),
-            }
-        proc = subprocess.run(
-            [sys.executable, str(cad_script)],
-            cwd=str(workspace),
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
-        )
-        if proc.returncode == 0:
-            return {
-                "ok": True,
-                "action": action,
-                "message": (proc.stdout.strip() or f"Exported 3D file inside {workspace}"),
-            }
-        return {
-            "ok": False,
-            "action": action,
-            "message": f"3D export failed: {(proc.stderr or proc.stdout).strip()[:240]}",
-        }
-
-    if action == "flash_board":
-        from .generators import render_firmware_starter_cpp
-
-        sketch_dir = workspace / "controller_sketch"
-        sketch_dir.mkdir(parents=True, exist_ok=True)
-        ino_path = sketch_dir / "controller_sketch.ino"
-        ino_path.write_text(render_firmware_starter_cpp(project), encoding="utf-8")
-
-        arduino_cli = shutil.which("arduino-cli")
-        if not arduino_cli:
-            return {
-                "ok": False,
-                "action": action,
-                "message": (
-                    f"Saved ready-to-upload controller sketch at {ino_path}. "
-                    "Install the free uploader once (`brew install arduino-cli`), connect your board, and click Build & upload code again."
-                ),
-            }
-
-        probe = subprocess.run(
-            [arduino_cli, "board", "list", "--format", "json"],
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        detected_ports = []
-        try:
-            parsed = json.loads(probe.stdout or "{}")
-            for entry in parsed.get("detected_ports") or []:
-                if entry.get("matching_boards"):
-                    detected_ports.append(entry)
-        except json.JSONDecodeError:
-            pass
-
-        if not detected_ports:
-            return {
-                "ok": False,
-                "action": action,
-                "message": (
-                    f"Controller uploader is ready and sketch is saved at {ino_path}. "
-                    "No microcontroller board detected—plug in your board via cable and click Build & upload code again."
-                ),
-            }
-
-        first = detected_ports[0]
-        port_addr = first["port"]["address"]
-        fqbn = first["matching_boards"][0]["fqbn"]
-        upload = subprocess.run(
-            [arduino_cli, "compile", "--upload", "-p", port_addr, "--fqbn", fqbn, str(sketch_dir)],
-            capture_output=True,
-            text=True,
-            timeout=90,
-            check=False,
-        )
-        if upload.returncode == 0:
-            return {
-                "ok": True,
-                "action": action,
-                "message": f"Uploaded controller program to {fqbn} on {port_addr}.",
-            }
-        return {
-            "ok": False,
-            "action": action,
-            "message": f"Board upload failed on {port_addr}: {(upload.stderr or upload.stdout).strip()[:240]}",
-        }
-
-    if action == "open_folder":
-        system = platform.system()
-        cmd = ["open", str(workspace)] if system == "Darwin" else (
-            ["explorer", str(workspace)] if system == "Windows" else ["xdg-open", str(workspace)]
-        )
-        try:
-            subprocess.Popen(cmd)  # noqa: S603
-            return {"ok": True, "action": action, "message": f"Opened folder: {workspace}"}
-        except OSError as exc:
-            return {"ok": False, "action": action, "message": f"Could not open folder: {exc}"}
-
-    return {"ok": False, "action": action, "message": f"Unsupported action: {action}"}
 
 
 _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
@@ -585,35 +247,6 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       color: var(--muted);
     }
 
-    /* Quiet one-click automation button (no AI prompt wall) */
-    .auto-btn {
-      appearance: none;
-      border: 1px solid var(--ink);
-      background: var(--ink);
-      color: #ffffff;
-      padding: 8px 14px;
-      border-radius: 8px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: opacity 0.12s ease;
-    }
-    .auto-btn:hover { opacity: 0.86; }
-    .auto-btn:disabled { opacity: 0.5; cursor: wait; }
-    .step-status {
-      display: none;
-      margin-bottom: 16px;
-      padding: 10px 14px;
-      border-radius: 8px;
-      font-size: 0.82rem;
-      font-weight: 500;
-      background: var(--green-bg);
-      color: var(--green);
-      border: 1px solid #bbf7d0;
-    }
-    .step-status.show { display: block; }
-
     /* IKEA Page 0: Tools + Visual Parts Inventory */
     .tools-strip {
       display: flex;
@@ -762,9 +395,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     /* Visual Panel Cut Sheet (4 compact pictorial cards) */
     .cut-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 10px;
       margin-top: 14px;
+    }
+    @media (max-width: 640px) {
+      .cut-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     .cut-card {
       border: 1px solid var(--border);
@@ -1065,9 +701,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
               <p class="page-sub" id="parts-sub"></p>
             </div>
           </div>
-          <button class="auto-btn" type="button" data-step="1">Stage parts order</button>
         </div>
-        <div class="step-status" id="status-step-1"></div>
         <div class="tools-strip" id="tools-strip"></div>
         <div class="parts-visual-grid" id="parts-visual-grid"></div>
       </section>
@@ -1082,9 +716,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
               <p class="page-sub" id="frame-sub"></p>
             </div>
           </div>
-          <button class="auto-btn" type="button" data-step="2">Build &amp; quote frame</button>
         </div>
-        <div class="step-status" id="status-step-2"></div>
         <div class="diagram-frame">
           <div class="viewer-controls">
             <button class="view-pill active" type="button" id="btn-assembled">Assembled</button>
@@ -1121,9 +753,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
               <p class="page-sub">Solid lines carry power. Dashed lines carry control and sensor signals.</p>
             </div>
           </div>
-          <button class="auto-btn" type="button" data-step="3">Build wiring &amp; board</button>
         </div>
-        <div class="step-status" id="status-step-3"></div>
         <div class="diagram-frame">
           <div id="wiring-svg-wrap"></div>
           <div class="safety-bar">⚠ Check positive (+) and negative (−) polarity before plugging into wall power.</div>
@@ -1143,12 +773,10 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
             <span class="step-badge">4</span>
             <div>
               <h2 class="page-title">Load controller program &amp; power on</h2>
-              <p class="page-sub">Connect the controller board by cable, upload the program, and test the safety shutoff.</p>
+              <p class="page-sub">Connect the controller board by cable so your agent can upload the program, then test the safety shutoff.</p>
             </div>
           </div>
-          <button class="auto-btn" type="button" data-step="4">Build &amp; upload code</button>
         </div>
-        <div class="step-status" id="status-step-4"></div>
         <div class="diagram-frame" id="program-svg-wrap"></div>
         <div class="micro-steps" id="firmware-micro-steps"></div>
       </section>
@@ -1163,9 +791,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
               <p class="page-sub" id="verify-sub"></p>
             </div>
           </div>
-          <button class="auto-btn" type="button" data-step="5">Verify &amp; iterate</button>
         </div>
-        <div class="step-status" id="status-step-5"></div>
         <div class="verify-grid" id="verify-grid"></div>
       </section>
     </div>
@@ -1812,7 +1438,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         <circle cx="315" cy="36" r="12" fill="#18181b"/><text x="315" y="40" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">4b</text>
         <circle cx="410" cy="82" r="26" fill="#fafaf9" stroke="#18181b" stroke-width="1.8"/>
         <path d="M410 95V70M400 79l10-10 10 10" fill="none" stroke="#18181b" stroke-width="2.2"/>
-        <text x="410" y="140" text-anchor="middle" font-size="11.5" font-weight="600" fill="#18181b">2. Click Build &amp; upload code</text>
+        <text x="410" y="140" text-anchor="middle" font-size="11.5" font-weight="600" fill="#18181b">2. Agent uploads program</text>
 
         <!-- Arrow 2->3 -->
         <path d="M537 88h26M556 82l8 6-8 6" fill="none" stroke="#18181b" stroke-width="1.8"/>
@@ -1864,33 +1490,6 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       card.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
     });
     updateVerifyCount();
-
-    // Wire all direct automated step buttons (no manual copy-paste, no AI prompt paragraphs)
-    document.querySelectorAll(".auto-btn[data-step]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const stepNum = Number(btn.dataset.step);
-        const statusEl = document.getElementById("status-step-" + stepNum);
-        const orig = btn.textContent;
-        btn.disabled = true;
-        btn.textContent = "Running…";
-        try {
-          const resp = await fetch("/api/action", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "run_step", step: stepNum, project: P.project_name }),
-          });
-          const data = await resp.json();
-          statusEl.textContent = data.message || "Completed.";
-          statusEl.classList.add("show");
-        } catch (_) {
-          statusEl.textContent = "Start the local server (`phyre ui`) to run automated steps directly.";
-          statusEl.classList.add("show");
-        } finally {
-          btn.disabled = false;
-          btn.textContent = orig;
-        }
-      });
-    });
 
     // SECONDARY TAB: ENGINEERING PROOF (clean, concise audit trail)
     const sanityIssues = (ps.issues || []).map((i) =>
@@ -2121,30 +1720,7 @@ def serve_dashboard(
             self.send_response(404)
             self.end_headers()
 
-        def do_POST(self) -> None:  # noqa: N802
-            if self.path != "/api/action":
-                self.send_response(404)
-                self.end_headers()
-                return
-            length = int(self.headers.get("Content-Length", "0"))
-            raw = self.rfile.read(min(length, 65536)).decode("utf-8", errors="replace")
-            try:
-                body_json = json.loads(raw or "{}")
-            except json.JSONDecodeError:
-                self._send(400, "application/json; charset=utf-8", b'{"ok":false,"message":"Invalid JSON"}')
-                return
-
-            projects = discover_projects(target)
-            by_name = {load_project(pf).project_name: pf for pf in projects}
-            pf = by_name.get(body_json.get("project", "")) or (projects[0] if projects else None)
-            if not pf:
-                self._send(404, "application/json; charset=utf-8", b'{"ok":false,"message":"Project not found"}')
-                return
-
-            result = execute_local_action(pf, str(body_json.get("action", "")), body_json)
-            self._send(200, "application/json; charset=utf-8", json.dumps(result).encode("utf-8"))
-
-        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
             return
 
     server = ThreadingHTTPServer((host, port), Handler)
