@@ -98,6 +98,16 @@ pip install -e ".[cad]"
 6. **BOM & CAD Export:** Compile volume BOM models (prototype, 1k, 10k units), distribution margin checks (3.2× DTC, 4.5× wholesale), parametric `CadQuery` scripts, and a static HTML technical brief.
 7. **Physical Validation *(Gate)*:** Specify bench tests, acceptance criteria, and cost estimates to empirically verify unmeasured physical parameters.
 
+## Technical Brief UI (`phyre ui`)
+
+Every workspace compiles to a static, zero-dependency HTML technical brief (`dashboard.html`) or serves live locally—supporting both single-project views and multi-project workspace directories:
+
+<div align="center">
+<img src="docs/assets/phyre-web-brief.png" alt="PhyRE minimalist HTML technical brief rendered from a synthetic workspace" width="920" />
+</div>
+
+<sub>Live output of <code>phyre ui</code> rendered from the synthetic fixture in <code>tests/fixtures.py</code> (unit BOM, consumable ratio, audit status, failure modes, expandable schematics, and margin calculator).</sub>
+
 ## MCP tools (`phyre mcp`)
 
 PhyRE exposes **18 tools** and **3 prompts** (`full_7_stage_category_re`, `stage_3_first_principles`, `stage_4_chestertons_fence`) over stdio JSON-RPC 2.0:
