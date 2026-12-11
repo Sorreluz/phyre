@@ -1,8 +1,14 @@
-# PhyRE — Physical Reverse Engineering & Synthesis Engine
+# PhyRE — Open-Source Physical Reverse Engineering & Synthesis
 
-**Open-source 7-stage OSINT Physical Reverse Engineering, First-Principles, and Chesterton's Fence Synthesis Engine** (CLI + Zero-Dependency MCP Server for AI coding agents).
+> **Mission:** Move open-source engineering from theory and software into the physical world—so anyone can deconstruct existing products from first principles, strip away artificial markups and legacy constraints, and build better physical hardware to progress society.
 
-Inspired by agentic software reverse-engineering frameworks like **REA**, PhyRE brings the same evidence-backed, tool-driven workflow to the **physical world**—starting with **zero physical hardware required** (pure OSINT), benchmarking an entire product category, stripping assumptions via **First Principles**, red-teaming every idea via **Chesterton's Fence**, and compiling clean-room **Hardware-as-Code** (specs, Mermaid hydraulic/electrical diagrams, should-cost BOMs, and parametric `CadQuery` `.STEP` starters).
+**PhyRE** is a zero-dependency Python CLI, MCP server, and minimalist Web Studio for **outcome-based physical product synthesis**. Every run starts with zero physical hardware (public OSINT), benchmarks an entire category, enforces First-Principles physics and **Chesterton's Fence** adversarial audits, maps patent freedom-to-operate boundaries, and compiles manufacturable **Hardware-as-Code** outputs (technical brief, priced BOM, parametric `CadQuery` CAD starter, and physical bench validation protocol).
+
+### Outcome-Based Principles
+- **Evidence over speculation:** Every parameter is tagged `VERIFIED`, `INFERRED`, or `UNKNOWN`, with the remaining ~20% physical gap logged explicitly for bench testing.
+- **First principles over analogy:** Benchmark incumbent products to learn from field failures, then derive limits from physics, chemistry, and raw-material floors.
+- **Reality checks over hype:** Every proposal must answer *"Why haven't well-funded incumbents built it this way?"* before entering the specification.
+- **Build, test, iterate:** Digital synthesis compresses months of R&D into hours—real engineering finishes on the workbench, feeding physical test outcomes back into the open specification.
 
 ---
 
