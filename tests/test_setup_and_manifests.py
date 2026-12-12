@@ -14,6 +14,7 @@ from phyre.setup_agent import (
     apply_mcp_config_to_file,
     detect_agent_configs,
     install_antigravity_skill,
+    link_cli_binaries,
     load_bundled_skill_markdown,
 )
 
@@ -96,6 +97,19 @@ class TestSetupAndManifests(unittest.TestCase):
             self.assertEqual(applied_skill["mode"], "applied")
             self.assertTrue(Path(applied_skill["path"]).is_file())
             self.assertIn("phyre_analyze_project", Path(applied_skill["path"]).read_text(encoding="utf-8"))
+
+            # Verify CLI symlinking into ~/.local/bin
+            fake_bin = home / "venv" / "bin"
+            fake_bin.mkdir(parents=True)
+            (fake_bin / "phyre").write_text("#!/bin/sh\n", encoding="utf-8")
+            (fake_bin / "phyre-hw").write_text("#!/bin/sh\n", encoding="utf-8")
+            dry_links = link_cli_binaries(home=home, apply=False, source_bin_dir=fake_bin)
+            self.assertEqual(len(dry_links), 2)
+            self.assertTrue(all(x["mode"] == "dry_run" for x in dry_links))
+            applied_links = link_cli_binaries(home=home, apply=True, source_bin_dir=fake_bin)
+            self.assertTrue(all(x["mode"] == "applied" for x in applied_links))
+            self.assertTrue((home / ".local" / "bin" / "phyre").is_symlink())
+            self.assertTrue((home / ".local" / "bin" / "phyre-hw").is_symlink())
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ Use this skill when the user wants to analyze a physical product or product cate
 ## Mandatory 7-Stage Procedure
 
 Always initialize a workspace **outside** the PhyRE repository (`phyre_init_project`) and persist structured data through PhyRE MCP tools.
+- **Engine Pre-Flight Check:** If the `phyre_*` MCP tools are not connected in this session, check whether `phyre` is installed on the command line (`which phyre`). If neither the `phyre_*` tools nor the `phyre` CLI are available, pause and tell the user to click **Additional Options (...) → MCP Servers → Refresh** in Antigravity (or run `pip install phyre-hw && phyre setup --apply`) rather than improvising without PhyRE's deterministic physics, compiler, compliance, and booklet renderer.
 
 ### Hardware Evolution Stage & Build Goal (Start at Revision 1 First)
 Follow iterative hardware evolution (**Raptor 1 → 2 → 3**): get a working open-frame rig on a desk as fast and cheaply as possible before spending time or money on cosmetic shells.

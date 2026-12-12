@@ -75,6 +75,47 @@ def install_antigravity_skill(home: Path | None = None, apply: bool = False) -> 
     }
 
 
+def link_cli_binaries(
+    home: Path | None = None,
+    apply: bool = False,
+    source_bin_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Symlink installed phyre/phyre-hw entrypoints into ~/.local/bin so shells always find them."""
+    base = home or Path.home()
+    src_dir = source_bin_dir or Path(sys.executable).resolve().parent
+    dest_dir = base / ".local" / "bin"
+    results: list[dict[str, Any]] = []
+
+    for cmd in ("phyre", "phyre-hw"):
+        src = src_dir / cmd
+        if not src.is_file():
+            continue
+        dest = dest_dir / cmd
+        if dest.resolve() == src.resolve():
+            results.append({"command": cmd, "path": str(dest), "target": str(src), "mode": "unchanged"})
+            continue
+        if dest.exists() and not dest.is_symlink():
+            results.append(
+                {
+                    "command": cmd,
+                    "path": str(dest),
+                    "target": str(src),
+                    "mode": "skipped",
+                    "reason": "Existing non-symlink file preserved",
+                }
+            )
+            continue
+        if apply:
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            if dest.is_symlink():
+                dest.unlink()
+            dest.symlink_to(src)
+            results.append({"command": cmd, "path": str(dest), "target": str(src), "mode": "applied"})
+        else:
+            results.append({"command": cmd, "path": str(dest), "target": str(src), "mode": "dry_run"})
+    return results
+
+
 def apply_mcp_config_to_file(
     config_path: str | Path,
     apply: bool = False,

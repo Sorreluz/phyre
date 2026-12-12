@@ -25,6 +25,7 @@ from .setup_agent import (
     build_mcp_server_entry,
     detect_agent_configs,
     install_antigravity_skill,
+    link_cli_binaries,
 )
 from .web_ui import export_dashboard_html, serve_dashboard
 
@@ -260,11 +261,13 @@ def _cmd_setup(args: argparse.Namespace) -> int:
     agy_applicable = any(d["client"] == "antigravity" for d in applicable)
     if agy_applicable:
         skill_action = install_antigravity_skill(apply=args.apply)
+    cli_links = link_cli_binaries(apply=args.apply)
 
     payload = {
         "detected": detected,
         "actions": results,
         "skill_action": skill_action,
+        "cli_links": cli_links,
         "fallback_entry": {"mcpServers": {"phyre": build_mcp_server_entry()}},
     }
     if args.json:
@@ -288,8 +291,12 @@ def _cmd_setup(args: argparse.Namespace) -> int:
             print(f"           backup: {r['backup_path']}")
     if skill_action:
         print(f"  [{skill_action['mode']}] {skill_action['path']} (global Antigravity skill)")
+    for lnk in cli_links:
+        print(f"  [{lnk['mode']}] {lnk['path']} -> {lnk['target']}")
     if not args.apply:
-        print("\nDry-run only. Pass --apply to write MCP config & install skill (creates timestamped .bak backups).")
+        print("\nDry-run only. Pass --apply to write MCP config, install skill, and link CLI (creates .bak backups).")
+    elif agy_applicable:
+        print("\nNext step in Antigravity: click Additional Options (...) -> MCP Servers -> Refresh (or open a fresh window) to load the 26 PhyRE tools.")
     return 0
 
 

@@ -2,6 +2,17 @@
 
 All notable changes to PhyRE are documented in this file.
 
+## [0.4.1] - 2026-12-12
+### Added
+- IKEA-style **booklet page-turner** in `phyre ui` (`web_ui.py`) with a top progress bar, numbered page pills, Previous/Next buttons, keyboard arrow navigation, and a one-click `View all pages` / print toggle.
+- Universal two-layer **"How this machine works & connects"** visual flow diagrams (material/fluid/airflow + power/control), dedicated part-to-part connection guide (`FROM -> HOW -> TO`), live 3D curved tubes/wires inside the interactive viewer (`Lines: ON` toggle), and domain-aware labels across fluid, airflow, and mechanical builds.
+- Automated retrospective audit guards (`retrospective.py`) catching missing Stage 5 flow diagrams or unlinked 3D part codes (`P01`, `P02`, ...).
+- Bundled global Antigravity skill (`src/phyre/data/SKILL.md`), Antigravity 2.0 `~/.gemini/config/mcp_config.json` auto-detection, and automatic `~/.local/bin/phyre` / `phyre-hw` symlinking inside `phyre setup --apply`.
+
+### Fixed
+- Integrated controller boards with on-board MOSFET/power-switch drivers now classify as the central microcontroller board rather than standalone switch breakouts (`generators.py`).
+- Added an engine pre-flight check to `SKILL.md` so agents remind users to refresh MCP servers instead of improvising without PhyRE's deterministic engine.
+
 ## [0.4.0] - 2026-12-11
 ### Added
 - `phyre demo` subcommand (`src/phyre/demo.py`) with a built-in synthetic, brand-free 7-stage hardware project (`HYDROFLOW-1`), supporting live serving, `--out-dir` compilation, and `--export-html` static export.
