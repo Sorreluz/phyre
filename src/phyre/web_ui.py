@@ -518,7 +518,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     }
     .conn-row {
       display: grid;
-      grid-template-columns: 92px minmax(0, 1fr) auto minmax(0, 1fr);
+      grid-template-columns: 108px minmax(0, 1fr) auto minmax(0, 1fr);
       align-items: center;
       gap: 10px;
       padding: 9px 12px;
@@ -1474,7 +1474,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const c1 = col.get(e.from) || 0;
         const c2 = col.get(e.to) || 0;
         if (e.label && c2 > c1) {
-          const pillW = Math.min(118, Math.max(76, clip(e.label, 18).length * 6.2 + 18));
+          const pillW = Math.min(142, Math.max(78, clip(e.label, 22).length * 6.0 + 18));
           gapAfter[c1] = Math.max(gapAfter[c1], Math.ceil(pillW + 26));
         }
       });
@@ -1519,9 +1519,13 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         let stroke = "#18181b";
         let dash = "";
         if (mode === "electrical") {
-          const sigText = e.label + " " + (nodes.get(e.from) || "") + " " + (nodes.get(e.to) || "");
-          const isSignal = /gpio|pwm|sensor|probe|level|tds|signal|i2c|spi|uart|encoder|switch/i.test(sigText)
-            && !/brick|supply|barrel|buck|regulator|mosfet/i.test(e.label);
+          const lbl = String(e.label || "");
+          const fromTxt = String(nodes.get(e.from) || "");
+          const isPowerEdge = /\b(24v|12v|48v|5v\s*out|switched|twin wire|barrel|power\s*in)\b/i.test(lbl);
+          const isSignal = !isPowerEdge && (
+            /\b(gpio|pwm|control|signal|pin|i2c|spi|uart|sense)\b/i.test(lbl)
+            || /\b(sensor|probe|tds|level|float|encoder)\b/i.test(fromTxt)
+          );
           stroke = isSignal ? "#6d28d9" : "#b91c1c";
           dash = isSignal ? 'stroke-dasharray="5 3"' : "";
         } else {
@@ -1538,8 +1542,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <polygon points="${x2},${y2} ${x2 - 8},${y2 - 4.5} ${x2 - 8},${y2 + 4.5}" fill="${stroke}"/>
         `);
         if (e.label) {
-          const shortLbl = clip(e.label, 18);
-          const pillW = Math.min(118, Math.max(76, shortLbl.length * 6.2 + 18));
+          const shortLbl = clip(e.label, 22);
+          const pillW = Math.min(142, Math.max(78, shortLbl.length * 6.0 + 18));
           const ly = (y1 + y2) / 2;
           edgeLabelsSvg.push(`
             <rect x="${mx - pillW / 2}" y="${ly - 10}" width="${pillW}" height="20" rx="10" fill="#ffffff" stroke="${stroke}" stroke-width="1.2"/>
@@ -1554,12 +1558,14 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const isSink = (adj.get(id) || []).length === 0;
         let fill = "#ffffff", stroke = "#18181b", ink = "#18181b", tag = "";
         if (mode === "electrical") {
-          const isPower = /brick|supply|psu|adapter|24v|12v|battery|mains/i.test(label) && isRoot;
+          const isPower = /brick|supply|psu|adapter|battery|mains/i.test(label) && isRoot;
           const isCtrl = /esp32|controller|mcu|stm32|arduino|brain/i.test(label);
-          const isSensor = /sensor|probe|tds|level|switch|encoder/i.test(label);
+          const isDriver = /switch board|mosfet|driver|relay|step-down|buck|regulator/i.test(label);
+          const isSensor = !isDriver && /sensor|probe|tds|level|float|encoder|limit switch/i.test(label);
           if (isPower) { fill = "#991b1b"; stroke = "#991b1b"; ink = "#ffffff"; tag = "POWER IN"; }
           else if (isCtrl) { fill = "#1e1b4b"; stroke = "#1e1b4b"; ink = "#ffffff"; tag = "CONTROLLER"; }
           else if (isSensor) { fill = "#f5f3ff"; stroke = "#6d28d9"; ink = "#5b21b6"; tag = "SENSOR"; }
+          else if (isDriver) { fill = "#fff7ed"; stroke = "#c2410c"; ink = "#9a3412"; tag = "POWER STAGE"; }
           else if (isSink) { fill = "#fef2f2"; stroke = "#b91c1c"; ink = "#7f1d1d"; tag = "LOAD"; }
         } else {
           const isWaste = /reject|waste|brine|drain/i.test(label);
@@ -1665,8 +1671,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       ELEC_GRAPH.edges.forEach((e) => {
         const fromName = ELEC_GRAPH.nodes.get(e.from) || e.from;
         const toName = ELEC_GRAPH.nodes.get(e.to) || e.to;
-        const isSignal = /gpio|pwm|sensor|probe|level|tds|signal|i2c|spi|uart|encoder|switch/i.test(e.label + " " + fromName + " " + toName)
-          && !/brick|supply|barrel|buck|regulator|mosfet/i.test(e.label);
+        const lbl = String(e.label || "");
+        const isPowerEdge = /\b(24v|12v|48v|5v\s*out|switched|twin wire|barrel|power\s*in)\b/i.test(lbl);
+        const isSignal = !isPowerEdge && (
+          /\b(gpio|pwm|control|signal|pin|i2c|spi|uart|sense)\b/i.test(lbl)
+          || /\b(sensor|probe|tds|level|float|encoder)\b/i.test(fromName)
+        );
         const badgeClass = isSignal ? "conn-signal" : "conn-power";
         const badgeText = isSignal ? "Control Wire" : "Power Wire";
         const hint = findContractHint(fromName, toName);
@@ -2557,9 +2567,13 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           const key = `${a.idx}->${b.idx}`;
           if (seenElec.has(key)) return;
           seenElec.add(key);
-          const sigText = e.label + " " + (ELEC_GRAPH.nodes.get(e.from) || "") + " " + (ELEC_GRAPH.nodes.get(e.to) || "");
-          const isSignal = /gpio|pwm|sensor|probe|level|tds|signal|i2c|spi|uart|encoder|switch/i.test(sigText)
-            && !/brick|supply|barrel|buck|regulator|mosfet/i.test(e.label);
+          const lbl = String(e.label || "");
+          const fromTxt = String(ELEC_GRAPH.nodes.get(e.from) || "");
+          const isPowerEdge = /\b(24v|12v|48v|5v\s*out|switched|twin wire|barrel|power\s*in)\b/i.test(lbl);
+          const isSignal = !isPowerEdge && (
+            /\b(gpio|pwm|control|signal|pin|i2c|spi|uart|sense)\b/i.test(lbl)
+            || /\b(sensor|probe|tds|level|float|encoder)\b/i.test(fromTxt)
+          );
           const p0 = [a.x, Math.max(deckY, a.botY + 12), a.z];
           const p1 = [b.x, Math.max(deckY, b.botY + 12), b.z];
           const pMid = [(p0[0] + p1[0]) / 2, deckY + (isSignal ? 22 : 8), (p0[2] + p1[2]) / 2 + 18];
@@ -2589,17 +2603,24 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           draw3DCurve(p0, pMid, p1, stroke, 4.0, isWaste, true);
         });
 
-        // 3) Draw crisp floating part-code badges on every mounted part
+        // 3) Draw crisp floating part-code badges on every mounted part (with automatic 2D collision nudge)
         ctx.save();
         ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
+        const placedBadges = [];
         anchors.forEach((a) => {
           if (a.isBase) return;
-          const [sx, sy] = project3D([a.x, a.topY + 12, a.z]);
+          let [sx, sy] = project3D([a.x, a.topY + 12, a.z]);
           const txt = a.shortTag;
           const tw = ctx.measureText(txt).width + 12;
           const th = 16;
+          for (let tries = 0; tries < 4; tries++) {
+            const hit = placedBadges.find((p) => Math.abs(sx - p.x) < (tw + p.w) / 2 + 4 && Math.abs(sy - p.y) < th + 3);
+            if (!hit) break;
+            sy -= th + 4;
+          }
+          placedBadges.push({ x: sx, y: sy, w: tw });
           ctx.fillStyle = "rgba(24,24,27,0.88)";
           ctx.beginPath();
           ctx.roundRect(sx - tw / 2, sy - th / 2, tw, th, 8);
