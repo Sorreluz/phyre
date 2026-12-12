@@ -1048,6 +1048,21 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
 
+      <!-- HOW THIS MACHINE WORKS (Universal Visual System Flow Diagram parsed from Stage 5 architecture) -->
+      <section class="manual-page" id="how-it-works" style="display:none;">
+        <div class="page-head">
+          <div class="page-title-wrap">
+            <span class="step-badge step-badge-outline">→</span>
+            <div>
+              <h2 class="page-title">How this machine works</h2>
+              <p class="page-sub" id="how-it-works-sub">Follow the path from raw input through each stage to the finished output.</p>
+            </div>
+          </div>
+        </div>
+        <div class="diagram-frame" id="system-flow-svg" style="background:#ffffff;padding:18px 14px;"></div>
+        <div id="system-flow-paths" style="margin-top:12px;display:grid;gap:6px;"></div>
+      </section>
+
       <!-- PAGE 0: PARTS & TOOLS -->
       <section class="manual-page" id="step-0">
         <div class="page-head">
@@ -1084,6 +1099,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           </div>
           <canvas id="viewer-3d" width="760" height="360"></canvas>
           <img id="exploded-render-img" class="render-img-stage" alt="Exploded assembly illustration" />
+          <div id="viewer-legend" style="display:none;flex-wrap:wrap;justify-content:center;gap:8px 14px;margin-top:10px;padding:8px 10px;background:#ffffff;border:1px solid var(--border);border-radius:8px;font-size:0.75rem;color:var(--ink-2);"></div>
           <div class="diagram-caption" id="viewer-caption">Drag to rotate · Solid shaded industrial design preview · Dimensions in millimeters</div>
         </div>
         <div class="cut-grid" id="cut-grid"></div>
@@ -1284,6 +1300,180 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       document.getElementById("hero-caption-right").textContent = `${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm`;
       heroBox.classList.add("show");
     }
+
+    // Universal "How this machine works" Visual System Flow Renderer (parses Stage 5 flowchart for ANY product)
+    const renderSystemFlowDiagram = (mermaidText) => {
+      const raw = String(mermaidText || "").trim();
+      if (!raw) return;
+      const nodes = new Map();
+      const edges = [];
+      const parseNodeToken = (tok) => {
+        const s = tok.trim();
+        const m = /^([A-Za-z0-9_]+)\s*(?:\[([^\]]+)\]|\(([^)]+)\))?$/.exec(s);
+        if (!m) return null;
+        const id = m[1];
+        const lbl = (m[2] || m[3] || "").replace(/^["']|["']$/g, "").trim();
+        if (!nodes.has(id)) nodes.set(id, lbl || id);
+        else if (lbl) nodes.set(id, lbl);
+        return id;
+      };
+      raw.split(/\r?\n/).forEach((line) => {
+        const clean = line.trim();
+        if (!clean || /^(flowchart|graph|subgraph|end|%%)/i.test(clean)) return;
+        const parts = clean.split(/-->/);
+        if (parts.length < 2) return;
+        let prevId = parseNodeToken(parts[0]);
+        for (let i = 1; i < parts.length; i++) {
+          let seg = parts[i].trim();
+          let edgeLabel = "";
+          const lm = /^\|([^|]+)\|\s*(.*)$/.exec(seg);
+          if (lm) {
+            edgeLabel = lm[1].trim();
+            seg = lm[2].trim();
+          }
+          const nextId = parseNodeToken(seg);
+          if (prevId && nextId) {
+            edges.push({ from: prevId, to: nextId, label: edgeLabel });
+          }
+          prevId = nextId;
+        }
+      });
+      if (!nodes.size || !edges.length) return;
+
+      // Topological column assignment (BFS longest path from root inputs)
+      const inDeg = new Map();
+      const adj = new Map();
+      nodes.forEach((_, id) => { inDeg.set(id, 0); adj.set(id, []); });
+      edges.forEach((e) => {
+        adj.get(e.from).push(e);
+        inDeg.set(e.to, (inDeg.get(e.to) || 0) + 1);
+      });
+      const col = new Map();
+      const roots = Array.from(nodes.keys()).filter((id) => (inDeg.get(id) || 0) === 0);
+      const queue = roots.length ? [...roots] : [Array.from(nodes.keys())[0]];
+      queue.forEach((id) => col.set(id, 0));
+      let guard = 0;
+      while (queue.length && guard < 200) {
+        guard++;
+        const u = queue.shift();
+        const cu = col.get(u) || 0;
+        (adj.get(u) || []).forEach((e) => {
+          const nextCol = cu + 1;
+          if (!col.has(e.to) || nextCol > col.get(e.to)) {
+            col.set(e.to, nextCol);
+            queue.push(e.to);
+          }
+        });
+      }
+      nodes.forEach((_, id) => { if (!col.has(id)) col.set(id, 0); });
+
+      const byCol = new Map();
+      let maxCol = 0;
+      col.forEach((c, id) => {
+        if (c > maxCol) maxCol = c;
+        if (!byCol.has(c)) byCol.set(c, []);
+        byCol.get(c).push(id);
+      });
+      let maxRows = 1;
+      byCol.forEach((arr) => { if (arr.length > maxRows) maxRows = arr.length; });
+
+      const nodeW = 148, nodeH = 56, gapX = 48, gapY = 36, padX = 20, padY = 22;
+      const svgW = padX * 2 + (maxCol + 1) * nodeW + maxCol * gapX;
+      const svgH = padY * 2 + maxRows * nodeH + (maxRows - 1) * gapY;
+      const pos = new Map();
+      byCol.forEach((arr, c) => {
+        const colH = arr.length * nodeH + (arr.length - 1) * gapY;
+        const startY = (svgH - colH) / 2;
+        arr.forEach((id, r) => {
+          pos.set(id, {
+            x: padX + c * (nodeW + gapX),
+            y: startY + r * (nodeH + gapY),
+          });
+        });
+      });
+
+      const wrapLines = (text, maxChars) => {
+        const words = String(text || "").split(/\s+/);
+        const out = [];
+        let cur = "";
+        words.forEach((w) => {
+          if ((cur + " " + w).trim().length <= maxChars) cur = (cur + " " + w).trim();
+          else { if (cur) out.push(cur); cur = w; }
+        });
+        if (cur) out.push(cur);
+        return out.slice(0, 3);
+      };
+
+      const edgesSvg = edges.map((e) => {
+        const p1 = pos.get(e.from), p2 = pos.get(e.to);
+        if (!p1 || !p2) return "";
+        const x1 = p1.x + nodeW, y1 = p1.y + nodeH / 2;
+        const x2 = p2.x, y2 = p2.y + nodeH / 2;
+        const mx = (x1 + x2) / 2;
+        const isWaste = /reject|waste|brine|drain|exhaust/i.test(e.label + " " + (nodes.get(e.to) || ""));
+        const isClean = /clean|permeate|pure|cup|pitcher|carafe/i.test(e.label + " " + (nodes.get(e.to) || ""));
+        const stroke = isWaste ? "#b45309" : (isClean ? "#15803d" : "#18181b");
+        const dash = isWaste ? 'stroke-dasharray="5 3"' : "";
+        const pathD = Math.abs(y1 - y2) < 2
+          ? `M${x1} ${y1} L${x2 - 4} ${y2}`
+          : `M${x1} ${y1} C${mx} ${y1}, ${mx} ${y2}, ${x2 - 4} ${y2}`;
+        const labelPill = e.label
+          ? `<rect x="${mx - 42}" y="${(y1 + y2) / 2 - 11}" width="84" height="18" rx="9" fill="#ffffff" stroke="${stroke}" stroke-width="1"/>
+             <text x="${mx}" y="${(y1 + y2) / 2 + 1}" text-anchor="middle" font-size="9" font-weight="700" fill="${stroke}">${esc(clip(e.label, 14))}</text>`
+          : "";
+        return `
+          <path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="2" ${dash}/>
+          <polygon points="${x2},${y2} ${x2 - 8},${y2 - 4.5} ${x2 - 8},${y2 + 4.5}" fill="${stroke}"/>
+          ${labelPill}
+        `;
+      }).join("");
+
+      const nodesSvg = Array.from(nodes.entries()).map(([id, label]) => {
+        const p = pos.get(id);
+        const isRoot = (inDeg.get(id) || 0) === 0;
+        const isSink = (adj.get(id) || []).length === 0;
+        const isWaste = /reject|waste|brine|drain/i.test(label);
+        const isClean = isSink && !isWaste;
+        const fill = isRoot ? "#18181b" : (isWaste ? "#fffbeb" : (isClean ? "#f0fdf4" : "#ffffff"));
+        const stroke = isWaste ? "#b45309" : (isClean ? "#15803d" : "#18181b");
+        const ink = isRoot ? "#ffffff" : (isWaste ? "#92400e" : (isClean ? "#166534" : "#18181b"));
+        const tag = isRoot ? "INPUT" : (isWaste ? "WASTE OUT" : (isClean ? "CLEAN OUT" : ""));
+        const lines = wrapLines(label, 20);
+        const baseY = p.y + (tag ? 26 : (lines.length === 1 ? 32 : lines.length === 2 ? 25 : 20));
+        return `
+          <rect x="${p.x}" y="${p.y}" width="${nodeW}" height="${nodeH}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="${isRoot || isSink ? "2" : "1.5"}"/>
+          ${tag ? `<text x="${p.x + nodeW / 2}" y="${p.y + 13}" text-anchor="middle" font-size="8" font-weight="800" letter-spacing="0.06em" fill="${isRoot ? "#a1a1aa" : stroke}">${tag}</text>` : ""}
+          ${lines.map((ln, idx) => `<text x="${p.x + nodeW / 2}" y="${baseY + idx * 12}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${ink}">${esc(ln)}</text>`).join("")}
+        `;
+      }).join("");
+
+      document.getElementById("system-flow-svg").innerHTML = `
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" style="max-width:100%;height:auto;display:block;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif;">
+          ${edgesSvg}
+          ${nodesSvg}
+        </svg>
+      `;
+
+      // Concise human-readable path summary beneath the diagram
+      const pathRows = [];
+      const trace = (u, chain) => {
+        const outs = adj.get(u) || [];
+        if (!outs.length || chain.length > 10) {
+          pathRows.push(chain.join(" → "));
+          return;
+        }
+        outs.forEach((e) => {
+          const stepLbl = e.label ? `(${e.label}) ${nodes.get(e.to)}` : nodes.get(e.to);
+          trace(e.to, [...chain, stepLbl]);
+        });
+      };
+      roots.forEach((r) => trace(r, [nodes.get(r)]));
+      document.getElementById("system-flow-paths").innerHTML = pathRows.slice(0, 4).map((line, i) => `
+        <div class="micro-step"><span class="micro-num">${i + 1}</span><span>${esc(line)}</span></div>
+      `).join("");
+      document.getElementById("how-it-works").style.display = "block";
+    };
+    renderSystemFlowDiagram(P.hydraulic_or_mechanical_mermaid);
 
     // Minimalist monochrome IKEA SVG icons by part type (word-boundary safe so "fluidics" never matches "ui")
     const partIconSvg = (text) => {
@@ -2146,6 +2336,16 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     });
 
     // Visual Panel Cut Sheet (or Open Bench Rig Module Layout for Rev 1 primitive builds)
+    const legendEl = document.getElementById("viewer-legend");
+    if (PRIMS.length > 0 && legendEl) {
+      legendEl.style.display = "flex";
+      legendEl.innerHTML = PRIMS.map((pr) => `
+        <span style="display:inline-flex;align-items:center;gap:6px;">
+          <span style="width:10px;height:10px;border-radius:999px;background:${esc(pr.color_hex || "#52525b")};border:1px solid rgba(24,24,27,0.28);display:inline-block;"></span>
+          <span>${esc(pr.label)}</span>
+        </span>
+      `).join("");
+    }
     const cutGridEl = document.getElementById("cut-grid");
     if (isRev1Bench) {
       cutGridEl.innerHTML = PRIMS.slice(0, 8).map((pr, idx) => `
