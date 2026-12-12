@@ -14,6 +14,7 @@ evidence, audits physics and incumbent constraints, maps patent boundaries, and 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-18181b?style=flat-square)](pyproject.toml)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-18181b?style=flat-square)](pyproject.toml)
 [![MIT License](https://img.shields.io/badge/license-MIT-18181b?style=flat-square)](LICENSE)
+[![PhyRE MCP server](https://glama.ai/mcp/servers/Sorreluz/phyre/badges/score.svg)](https://glama.ai/mcp/servers/Sorreluz/phyre)
 
 <br />
 
@@ -176,3 +177,5 @@ Contributions are welcome from both Python developers (1-file OSINT connectors, 
 - [DISCLAIMER.md](DISCLAIMER.md) — Clean-room scope, physical safety, and non-legal-advice notice
 - [SECURITY.md](SECURITY.md) — Vulnerability and compliance reporting
 - [LICENSE](LICENSE) — MIT License
+
+<!-- mcp-name: io.github.Sorreluz/phyre -->
