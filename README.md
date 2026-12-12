@@ -10,6 +10,7 @@ Point your coding agent at any physical product category. PhyRE gathers public e
 evidence, audits physics and incumbent constraints, maps patent boundaries, and compiles a clean-room specification, BOM, and starter CAD.
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Sorreluz/phyre/ci.yml?style=flat-square&label=CI)](https://github.com/Sorreluz/phyre/actions)
+[![Live 3D Demo](https://img.shields.io/badge/live_demo-3D_Build_Manual-2563eb?style=flat-square)](https://sorreluz.github.io/phyre/)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-18181b?style=flat-square)](pyproject.toml)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-zero-18181b?style=flat-square)](pyproject.toml)
 [![MIT License](https://img.shields.io/badge/license-MIT-18181b?style=flat-square)](LICENSE)
@@ -18,7 +19,7 @@ evidence, audits physics and incumbent constraints, maps patent boundaries, and 
 
 <img src="docs/assets/phyre-hero.svg" alt="PhyRE workflow from public product inquiry down to raw atoms and clean-room hardware files" width="920" />
 
-<sub>Public OSINT in. First-principles physics, patent FTO, constraint audits, priced BOM, and starter CAD out.</sub>
+<sub>Public OSINT in. First-principles physics, patent FTO, constraint audits, priced BOM, and starter CAD out. · <a href="https://sorreluz.github.io/phyre/"><strong>Try the live interactive 3D Build Manual →</strong></a></sub>
 
 </div>
 
@@ -36,14 +37,34 @@ This repository stores the pure zero-dependency Python engine. Product analyses 
 
 Requires Python 3.10+. Core modules use the Python standard library only.
 
+> **PyPI package name:** PhyRE publishes as **`phyre-hw`** on PyPI (avoiding a name conflict with an unrelated physics benchmark package) and installs the `phyre` CLI command.
+
+### Try the interactive 3D Build Manual in one command
+
+```bash
+# Instant local 3D Build Manual demo (synthetic brand-free hardware project)
+uvx phyre-hw demo
+
+# Or install the CLI & MCP server
+pip install phyre-hw
+phyre demo
+
+# Auto-detect coding agents and register PhyRE MCP (creates a timestamped .bak backup first)
+phyre setup
+phyre setup --apply
+```
+
+### Run from source (development / zero-install)
+
 ```bash
 git clone https://github.com/Sorreluz/phyre.git
 cd phyre
 
-# Preview detected coding-agent MCP configs (dry-run by default)
-PYTHONPATH=src python3 -m phyre setup
+# Launch the built-in synthetic 3D demo directly from source
+PYTHONPATH=src python3 -m phyre demo
 
-# Register PhyRE MCP automatically (creates a timestamped .bak backup first)
+# Preview or apply coding-agent MCP configs
+PYTHONPATH=src python3 -m phyre setup
 PYTHONPATH=src python3 -m phyre setup --apply
 ```
 
@@ -109,14 +130,16 @@ pip install -e ".[cad]"
 Every workspace compiles to a self-contained, zero-dependency visual **Build Manual** (`dashboard.html`) designed for the human builder—with visual part icons, a solid shaded interactive 3D viewer (`Studio 3D`, `Exploded 3D`, `X-Ray`, and automatic studio render showcase when `renders/concept_render.*` or `renders/exploded_render.*` exist), mechanical assembly drawings, wiring diagrams, a three-panel power-on storyboard, and interactive desk check cards—plus a clean **Engineering Proof** tab for patents, physics checks, and scale economics:
 
 <div align="center">
+<a href="https://sorreluz.github.io/phyre/">
 <img src="docs/assets/phyre-web-brief.png" alt="PhyRE visual Build Manual rendered from a synthetic brand-free workspace" width="920" />
+</a>
 </div>
 
-<sub>Live output of <code>phyre ui</code> rendered from the synthetic fixture in <code>tests/fixtures.py</code> (solid shaded interactive 3D enclosure, four-column pictorial panel cut sheet, build-goal badges, and secondary Engineering Proof tab).</sub>
+<sub><a href="https://sorreluz.github.io/phyre/"><strong>Open live interactive 3D Build Manual (GitHub Pages)</strong></a> or run <code>uvx phyre-hw demo</code> locally — rendered from PhyRE's built-in synthetic brand-free project (solid shaded Studio/Exploded/X-Ray 3D viewer, modular assembly steps, build-goal badges, and Engineering Proof tab).</sub>
 
 ## MCP tools (`phyre mcp`)
 
-PhyRE exposes **23 tools** and **3 prompts** (`full_7_stage_category_re`, `stage_3_first_principles`, `stage_4_chestertons_fence`) over stdio JSON-RPC 2.0:
+PhyRE exposes **26 tools** and **3 prompts** (`full_7_stage_category_re`, `stage_3_first_principles`, `stage_4_chestertons_fence`) over stdio JSON-RPC 2.0:
 
 | Stage | Tools |
 | :--- | :--- |
@@ -125,7 +148,7 @@ PhyRE exposes **23 tools** and **3 prompts** (`full_7_stage_category_re`, `stage
 | **2. Matrix & Patents** | `phyre_record_subsystem`, `phyre_record_patent` |
 | **3. First Principles** | `phyre_lookup_materials`, `phyre_set_materials_and_physics`, `phyre_calculate_idiot_index`, `phyre_record_first_principles` |
 | **4. Constraint Audit** | `phyre_red_team_audit` |
-| **5–7. Synthesis & Export** | `phyre_record_tradeoff`, `phyre_record_bom_item`, `phyre_set_enclosure_and_firmware`, `phyre_record_assembly_module`, `phyre_record_validation_test`, `phyre_analyze_project`, `phyre_compile_dossier` |
+| **5–7. Synthesis, Engineering & Export** | `phyre_record_tradeoff`, `phyre_record_bom_item`, `phyre_set_enclosure_and_firmware`, `phyre_set_geometry_primitives`, `phyre_record_interface_contract`, `phyre_record_engineering_analysis`, `phyre_record_assembly_module`, `phyre_record_validation_test`, `phyre_analyze_project`, `phyre_compile_dossier` |
 
 ## Testing & Compliance
 
@@ -133,6 +156,14 @@ PhyRE exposes **23 tools** and **3 prompts** (`full_7_stage_category_re`, `stage
 PYTHONPATH=src python3 -m unittest discover -s tests -v
 PYTHONPATH=src python3 -m phyre check . --strict
 ```
+
+## Contributing
+
+Contributions are welcome from both Python developers (1-file OSINT connectors, CAD/EDA exporters, physics rules) and hardware/mechanical/patent engineers (reviewing physics heuristics and BOM assumptions in GitHub Discussions).
+
+- Keep core `src/phyre/` free of required third-party dependencies and use synthetic, brand-free test fixtures only.
+- **DCO sign-off required:** CI checks every pull request for a Developer Certificate of Origin trailer—commit with `git commit -s` so your PR passes automatically.
+- Browse [`good first issue`](https://github.com/Sorreluz/phyre/labels/good%20first%20issue) tickets or open [Discussions](https://github.com/Sorreluz/phyre/discussions) to propose an engineering improvement.
 
 ## Documentation & Governance
 

@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 from typing import Sequence
 
 from . import __version__
 from .analysis import run_full_analysis
 from .compliance import run_compliance_check
+from .demo import make_demo_project, materialize_demo_workspace
 from .generators import compile_project_artifacts
 from .materials import lookup_material
 from .mcp_server import run_stdio_server
@@ -297,6 +299,40 @@ def _cmd_ui(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_demo(args: argparse.Namespace) -> int:
+    if args.export_html:
+        proj = make_demo_project()
+        out = export_dashboard_html(proj, args.export_html)
+        print(f"Exported synthetic PhyRE 3D Build Manual demo: {out}")
+        return 0
+
+    if args.out_dir:
+        pf, artifacts = materialize_demo_workspace(args.out_dir)
+        print(f"Compiled synthetic PhyRE demo workspace: {pf.parent}")
+        for label, path in artifacts.items():
+            print(f"  - {label}: {path}")
+        if args.no_serve:
+            return 0
+        serve_dashboard(
+            project_path=pf.parent,
+            host=args.host,
+            port=args.port,
+            open_browser=not args.no_browser,
+        )
+        return 0
+
+    with tempfile.TemporaryDirectory(prefix="phyre-demo-") as tmp:
+        pf, _ = materialize_demo_workspace(tmp)
+        print("Loaded built-in synthetic demo project: HYDROFLOW-1 (7/7 stages, brand-free)")
+        serve_dashboard(
+            project_path=pf.parent,
+            host=args.host,
+            port=args.port,
+            open_browser=not args.no_browser,
+        )
+    return 0
+
+
 def _cmd_check(args: argparse.Namespace) -> int:
     report = run_compliance_check(args.target, strict=args.strict)
     if args.json:
@@ -435,6 +471,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_ui.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
     p_ui.add_argument("--export-html", default="", help="Export standalone static HTML file instead of serving")
     p_ui.set_defaults(func=_cmd_ui)
+
+    p_demo = sub.add_parser("demo", help="Launch or export the built-in synthetic 7-stage 3D Build Manual demo")
+    p_demo.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_demo.add_argument("--port", type=int, default=8765, help="Bind port (default: 8765)")
+    p_demo.add_argument("--no-browser", action="store_true", help="Do not auto-open browser")
+    p_demo.add_argument("--export-html", default="", help="Export standalone static HTML demo without starting a server")
+    p_demo.add_argument("--out-dir", default="", help="Persist full compiled demo workspace to this directory")
+    p_demo.add_argument("--no-serve", action="store_true", help="Exit after writing --out-dir without starting the server")
+    p_demo.set_defaults(func=_cmd_demo)
 
     p_chk = sub.add_parser("check", help="Run automated clean-room, provenance, FTO, and Red-Team compliance checks")
     p_chk.add_argument("target", nargs="?", default=".", help="Repository or project directory (default: .)")

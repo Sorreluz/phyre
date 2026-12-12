@@ -4,6 +4,9 @@ All notable changes to PhyRE are documented in this file.
 
 ## [0.4.0] - 2026-12-11
 ### Added
+- `phyre demo` subcommand (`src/phyre/demo.py`) with a built-in synthetic, brand-free 7-stage hardware project (`HYDROFLOW-1`), supporting live serving, `--out-dir` compilation, and `--export-html` static export.
+- PyPI distribution packaging under `phyre-hw` (exposing both `phyre` and `phyre-hw` console scripts for `uvx phyre-hw demo`), plus GitHub Actions workflows for automated GitHub Pages 3D Build Manual deployment and PyPI Trusted Publishing.
+- Universal engineering kernel (`engineering.py`, `geometry.py`, `verification.py`) and 26-tool MCP server coverage (`phyre_set_geometry_primitives`, `phyre_record_interface_contract`, `phyre_record_engineering_analysis`, `phyre_record_assembly_module`, `phyre_run_retrospective`).
 - `build_goal` modes (`personal`, `small_batch`, `mass_production`) and optional `design_language` across models, CLI (`--goal`, `--design`), MCP tools, quantitative analysis, and the web build manual.
 - Solid directional-lit interactive 3D industrial-design viewer (`Studio 3D`, `Exploded 3D`, `X-Ray`, and `Illustrated`) in `web_ui.py` with zero third-party dependencies.
 - Automatic discovery and display of agent-generated studio concept and exploded renders (`renders/concept_render.*`, `renders/exploded_render.*`) and STL meshes inside local workspaces.

@@ -1521,10 +1521,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         if (mode === "electrical") {
           const lbl = String(e.label || "");
           const fromTxt = String(nodes.get(e.from) || "");
-          const isPowerEdge = /\b(24v|12v|48v|5v\s*out|switched|twin wire|barrel|power\s*in)\b/i.test(lbl);
+          const toTxt = String(nodes.get(e.to) || "");
+          const isPowerEdge = /\b(24v|12v|48v|5v\s*out|switched|twin wire|barrel|power\s*in|dc\s*bus)\b/i.test(lbl);
           const isSignal = !isPowerEdge && (
-            /\b(gpio|pwm|control|signal|pin|i2c|spi|uart|sense)\b/i.test(lbl)
-            || /\b(sensor|probe|tds|level|float|encoder)\b/i.test(fromTxt)
+            /\b(gpio|pwm|control|signal|pin|i2c|spi|uart|sense|pulse|gate|feedback|fault)\b/i.test(lbl)
+            || /\b(sensors?|probes?|tds|level|float|encoder|hall|optical|switch|button)\b/i.test(fromTxt)
+            || (/\b(esp32|controller|mcu|stm32|arduino)\b/i.test(fromTxt) && /\b(mosfet|driver|relay|valve|solenoid|pump|fan|heater|led)\b/i.test(toTxt))
           );
           stroke = isSignal ? "#6d28d9" : "#b91c1c";
           dash = isSignal ? 'stroke-dasharray="5 3"' : "";
@@ -2114,9 +2116,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       ctx.clearRect(0, 0, W, H);
       const w = enc.width_mm, d = enc.depth_mm, h = enc.height_mm;
       const maxDim = Math.max(w, d, h, 100);
-      const spread = explodeCurrent * maxDim * 0.22;
-      const scale = (Math.min(W, H) * (explodeCurrent > 0.05 ? 0.37 : 0.49)) / maxDim;
-      const cx = W * 0.5, cy = H * 0.53;
+      const spread = explodeCurrent * maxDim * 0.16;
+      const scale = (Math.min(W, H) * (explodeCurrent > 0.05 ? 0.33 : 0.48)) / maxDim;
+      const cx = W * 0.5, cy = explodeCurrent > 0.05 ? H * 0.57 : H * 0.53;
       const hw = w / 2, hh = h / 2, hd = d / 2;
       const t = Math.max(8, Math.min(14, maxDim * 0.025));
       const xray = viewMode === "xray";
@@ -2569,10 +2571,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           seenElec.add(key);
           const lbl = String(e.label || "");
           const fromTxt = String(ELEC_GRAPH.nodes.get(e.from) || "");
-          const isPowerEdge = /\b(24v|12v|48v|5v\s*out|switched|twin wire|barrel|power\s*in)\b/i.test(lbl);
+          const toTxt = String(ELEC_GRAPH.nodes.get(e.to) || "");
+          const isPowerEdge = /\b(24v|12v|48v|5v\s*out|switched|twin wire|barrel|power\s*in|dc\s*bus)\b/i.test(lbl);
           const isSignal = !isPowerEdge && (
-            /\b(gpio|pwm|control|signal|pin|i2c|spi|uart|sense)\b/i.test(lbl)
-            || /\b(sensor|probe|tds|level|float|encoder)\b/i.test(fromTxt)
+            /\b(gpio|pwm|control|signal|pin|i2c|spi|uart|sense|pulse|gate|feedback|fault)\b/i.test(lbl)
+            || /\b(sensors?|probes?|tds|level|float|encoder|hall|optical|switch|button)\b/i.test(fromTxt)
+            || (/\b(esp32|controller|mcu|stm32|arduino)\b/i.test(fromTxt) && /\b(mosfet|driver|relay|valve|solenoid|pump|fan|heater|led)\b/i.test(toTxt))
           );
           const p0 = [a.x, Math.max(deckY, a.botY + 12), a.z];
           const p1 = [b.x, Math.max(deckY, b.botY + 12), b.z];
@@ -2603,32 +2607,45 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           draw3DCurve(p0, pMid, p1, stroke, 4.0, isWaste, true);
         });
 
-        // 3) Draw crisp floating part-code badges on every mounted part (with automatic 2D collision nudge)
-        ctx.save();
-        ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        const placedBadges = [];
-        anchors.forEach((a) => {
-          if (a.isBase) return;
-          let [sx, sy] = project3D([a.x, a.topY + 12, a.z]);
-          const txt = a.shortTag;
-          const tw = ctx.measureText(txt).width + 12;
-          const th = 16;
-          for (let tries = 0; tries < 4; tries++) {
-            const hit = placedBadges.find((p) => Math.abs(sx - p.x) < (tw + p.w) / 2 + 4 && Math.abs(sy - p.y) < th + 3);
-            if (!hit) break;
-            sy -= th + 4;
-          }
-          placedBadges.push({ x: sx, y: sy, w: tw });
-          ctx.fillStyle = "rgba(24,24,27,0.88)";
-          ctx.beginPath();
-          ctx.roundRect(sx - tw / 2, sy - th / 2, tw, th, 8);
-          ctx.fill();
-          ctx.fillStyle = "#ffffff";
-          ctx.fillText(txt, sx, sy + 0.5);
-        });
-        ctx.restore();
+        // 3) Draw crisp, deduplicated part-code badges in Exploded / X-Ray views (strictly below top toolbar)
+        if (viewMode === "exploded" || viewMode === "xray") {
+          ctx.save();
+          ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          const placedBadges = [];
+          const seenTags = new Set();
+          anchors.forEach((a) => {
+            if (a.isBase) return;
+            const txt = a.shortTag;
+            if (!txt || seenTags.has(txt)) return;
+            seenTags.add(txt);
+            let [sx, sy] = project3D([a.x, a.topY + 10, a.z]);
+            const tw = ctx.measureText(txt).width + 12;
+            const th = 16;
+            const minBadgeY = 58;
+            const maxBadgeY = H - 22;
+            sy = Math.max(minBadgeY, Math.min(maxBadgeY, sy));
+            sx = Math.max(tw / 2 + 12, Math.min(W - tw / 2 - 12, sx));
+            for (let tries = 0; tries < 6; tries++) {
+              const hit = placedBadges.find((p) => Math.abs(sx - p.x) < (tw + p.w) / 2 + 5 && Math.abs(sy - p.y) < th + 4);
+              if (!hit) break;
+              if (sy + th + 5 <= maxBadgeY) {
+                sy += th + 5;
+              } else {
+                sx = sx < W / 2 ? Math.max(tw / 2 + 12, sx - (tw + 8)) : Math.min(W - tw / 2 - 12, sx + (tw + 8));
+              }
+            }
+            placedBadges.push({ x: sx, y: sy, w: tw });
+            ctx.fillStyle = "rgba(24,24,27,0.88)";
+            ctx.beginPath();
+            ctx.roundRect(sx - tw / 2, sy - th / 2, tw, th, 8);
+            ctx.fill();
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(txt, sx, sy + 0.5);
+          });
+          ctx.restore();
+        }
       }
 
       // Clean non-overlapping outer dimension lines placed strictly outside silhouette
@@ -3162,6 +3179,32 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </span>
       </div>
     ` : "";
+    const ii = A.idiot_index || {};
+    const idiotHtml = (ii.hardware_idiot_index != null || ii.consumable_idiot_index != null) ? `
+      <div class="col-label" style="margin-top:14px;">First-Principles Raw Material Floor (Idiot Index)</div>
+      <div class="trust-row" style="margin-top:6px;">
+        ${ii.hardware_raw_material_floor_usd != null ? `<span class="pill">Raw-atom floor: ${usd2(ii.hardware_raw_material_floor_usd)}</span>` : ""}
+        ${ii.hardware_idiot_index != null ? `<span class="pill">Hardware ratio: ${Number(ii.hardware_idiot_index).toFixed(1)}× retail/raw</span>` : ""}
+        ${ii.consumable_idiot_index != null ? `<span class="pill pill-amber">Consumable ratio: ${Number(ii.consumable_idiot_index).toFixed(1)}× retail/raw</span>` : ""}
+      </div>
+      ${ii.hardware_interpretation ? `<p class="proof-body" style="margin-top:6px;">${esc(ii.hardware_interpretation)}${ii.consumable_note ? " " + esc(ii.consumable_note) : ""}</p>` : ""}
+    ` : "";
+
+    const icdRows = (P.interface_contracts || []).map((ic) => {
+      const sf = ic.operating_value > 0 && ic.max_rating > 0 ? (ic.max_rating / ic.operating_value).toFixed(2) + "×" : "—";
+      return `<li><strong>${esc(ic.interface_id)} (${esc(ic.source_part)} → ${esc(ic.target_part)}, ${esc(ic.domain)}):</strong> ${esc(ic.operating_value)} / ${esc(ic.max_rating)} ${esc(ic.unit)} (SF ${sf}, min ${esc(ic.safety_factor_min)}×) — ${esc(ic.notes || ic.source_spec)}</li>`;
+    }).join("");
+    const tolRows = (P.tolerance_chains || []).map((tc) => {
+      const tols = tc.feature_tolerances_mm || [];
+      const wc = tols.reduce((s, v) => s + Math.abs(Number(v)), 0);
+      const rss = Math.sqrt(tols.reduce((s, v) => s + Number(v) * Number(v), 0));
+      return `<li><strong>${esc(tc.name)}:</strong> RSS ±${rss.toFixed(3)} mm · Worst-case ±${wc.toFixed(3)} mm (limit ±${Number(tc.max_allowable_mm).toFixed(2)} mm)${tc.notes ? " — " + esc(tc.notes) : ""}</li>`;
+    }).join("");
+    const fmeaRows = (P.fmea_items || []).map((f) => {
+      const rpn = Number(f.severity || 0) * Number(f.occurrence || 0) * Number(f.detection || 0);
+      return `<li><strong>${esc(f.failure_mode)}</strong> (S=${f.severity}, O=${f.occurrence}, D=${f.detection}, RPN=${rpn}): Safeguard — ${esc(f.hardware_safeguard || "None logged")}${f.verification_test ? ` · Verified by: ${esc(f.verification_test)}` : ""}</li>`;
+    }).join("");
+
     document.getElementById("proof-sanity").innerHTML = `
       <div class="proof-top">
         <div class="proof-title">Universal Engineering Laws, Interface Mating &amp; Code Verification</div>
@@ -3174,26 +3217,68 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         : `<p class="proof-body" style="margin-bottom:10px;">All declared components fit inside the ${enc.width_mm} × ${enc.depth_mm} × ${enc.height_mm} mm frame, obey electrical/thermal/mechanical conservation laws, and cross-reference cleanly across assembly modules.</p>`}
       ${uniMetricsHtml}
       ${codeVerifHtml}
+      ${idiotHtml}
+      ${icdRows ? `<div class="col-label" style="margin-top:14px;">Interface Control Document (ICD) Margins</div><ul class="plain-list">${icdRows}</ul>` : ""}
+      ${tolRows ? `<div class="col-label" style="margin-top:14px;">1D Dimensional Tolerance Stack-Ups (RSS)</div><ul class="plain-list">${tolRows}</ul>` : ""}
+      ${fmeaRows ? `<div class="col-label" style="margin-top:14px;">FMEA Hazard &amp; Safeguard Matrix</div><ul class="plain-list">${fmeaRows}</ul>` : ""}
       ${physLimits ? `<div class="col-label" style="margin-top:14px;">Governing Physical Limits</div><ul class="plain-list">${physLimits}</ul>` : ""}
     `;
 
-    document.getElementById("proof-patents").innerHTML = (fto.records || []).map((p) => {
-      const clear = p.status === "CLEAR";
+    const patentByNum = new Map((P.patents || []).map((p) => [p.patent_number, p]));
+    const ftoList = (fto.assessments && fto.assessments.length) ? fto.assessments : (fto.records || []);
+    document.getElementById("proof-patents").innerHTML = ftoList.map((p) => {
+      const raw = patentByNum.get(p.patent_number) || {};
+      const status = String(p.status || "");
+      const clear = status === "CLEAR" || status === "CLEAR_PUBLIC_DOMAIN" || status === "DESIGN_AROUND_PROPOSED" || status === "MONITOR";
+      const badgeLabel = status === "DESIGN_AROUND_PROPOSED" ? "Design-Around Clear" : (clear ? "Clear" : "Blocked");
+      const claimSummary = p.independent_claim_summary
+        || (raw.title ? `${raw.title}${raw.claim_elements?.length ? " — Claim 1 elements: " + raw.claim_elements.join("; ") : ""}` : "Claim elements logged");
+      const elimText = (p.eliminated_elements && p.eliminated_elements.length)
+        ? `Eliminated: ${p.eliminated_elements.join("; ")}. ${p.design_around || ""}`.trim()
+        : (p.design_around || "None");
       return `
         <div class="proof-card">
           <div class="proof-top">
-            <div class="proof-title">${esc(p.patent_number)} · ${esc(p.assignee)}</div>
-            <span class="pill ${clear ? "pill-green" : "pill-red"}"><span class="dot"></span>${clear ? "Clear" : "Blocked"}</span>
+            <div class="proof-title">${esc(p.patent_number)} · ${esc(p.assignee)}${p.actively_litigated ? " · Actively Litigated" : ""}</div>
+            <span class="pill ${clear ? "pill-green" : "pill-red"}"><span class="dot"></span>${esc(badgeLabel)}</span>
           </div>
           <div class="proof-cols">
-            <div><div class="col-label">Protected claim</div><p class="proof-body">${esc(p.independent_claim_summary)}</p></div>
-            <div><div class="col-label">Element removed</div><p class="proof-body">${esc(p.design_around || "None")}</p></div>
+            <div><div class="col-label">Protected claim</div><p class="proof-body">${esc(claimSummary)}</p></div>
+            <div><div class="col-label">Element removed &amp; clean-room design-around</div><p class="proof-body">${esc(elimText)}</p></div>
           </div>
         </div>
       `;
     }).join("") || `<div class="proof-card"><p class="proof-body">No active patent conflicts recorded.</p></div>`;
 
-    const decisionCards = (rt.records || []).map((r) => `
+    const auditCards = (P.red_team_audits || []).map((r) => {
+      const v = String(r.verdict || "");
+      const pillCls = v === "REJECT" ? "pill-red" : (v === "DEFER_V2" ? "pill-amber" : "pill-green");
+      return `
+        <div class="proof-card">
+          <div class="proof-top">
+            <div class="proof-title">[${esc(r.proposal_id || "Audit")}] ${esc(r.proposal_title || r.proposed_feature)}</div>
+            <span class="pill ${pillCls}"><span class="dot"></span>${esc(v)}${r.bucket ? " · " + esc(r.bucket) : ""}</span>
+          </div>
+          <div class="proof-cols">
+            <div><div class="col-label">Chesterton's Fence — Why incumbents skipped it</div><p class="proof-body">${esc(r.why_incumbents_did_not_build_it || r.incumbent_rationale)}</p></div>
+            <div><div class="col-label">Engineering verdict &amp; mitigation</div><p class="proof-body">${esc(r.mitigation_or_action || r.design_response)}</p></div>
+          </div>
+        </div>
+      `;
+    }).join("");
+    const tradeoffCards = (P.tradeoffs || []).map((t) => `
+      <div class="proof-card">
+        <div class="proof-top">
+          <div class="proof-title">Trade-off: ${esc(t.conflict)}</div>
+          <span class="pill">Resolved</span>
+        </div>
+        <div class="proof-cols">
+          <div><div class="col-label">Chosen architecture</div><p class="proof-body">${esc(t.resolution)}</p></div>
+          <div><div class="col-label">Engineering rationale</div><p class="proof-body">${esc(t.rationale)}</p></div>
+        </div>
+      </div>
+    `).join("");
+    const legacyDecisionCards = (!auditCards && !tradeoffCards) ? (rt.records || []).map((r) => `
       <div class="proof-card">
         <div class="proof-top">
           <div class="proof-title">${esc(r.proposed_feature)}</div>
@@ -3204,8 +3289,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <div><div class="col-label">Design decision</div><p class="proof-body">${esc(r.design_response)}</p></div>
         </div>
       </div>
-    `).join("");
-    document.getElementById("proof-decisions").innerHTML = decisionCards || `<div class="proof-card"><p class="proof-body">No trade-off records logged.</p></div>`;
+    `).join("") : "";
+    document.getElementById("proof-decisions").innerHTML = (auditCards + tradeoffCards + legacyDecisionCards) || `<div class="proof-card"><p class="proof-body">No trade-off records logged.</p></div>`;
 
     // Scale Economics Slider (only on Engineering Proof tab)
     const slider = document.getElementById("retail-slider");

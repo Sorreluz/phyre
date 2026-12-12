@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "phyre"
+name = "phyre-hw"
 version = "0.4.0"
 description = "Open-source 7-stage OSINT Physical Reverse Engineering, First-Principles, and Chesterton's Fence Synthesis Engine (CLI + MCP Server)"
 readme = "README.md"
@@ -37,8 +37,15 @@ dependencies = []
 [project.optional-dependencies]
 cad = ["cadquery>=2.4"]
 
+[project.urls]
+Homepage = "https://sorreluz.github.io/phyre/"
+Repository = "https://github.com/Sorreluz/phyre"
+Issues = "https://github.com/Sorreluz/phyre/issues"
+Changelog = "https://github.com/Sorreluz/phyre/blob/main/CHANGELOG.md"
+
 [project.scripts]
 phyre = "phyre.cli:main"
+phyre-hw = "phyre.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

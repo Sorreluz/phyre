@@ -6,12 +6,13 @@ If you have an engineering approach, trade-off analysis, or prototype for any qu
 
 ---
 
-## Implemented (`v0.2.1`)
-- 7-stage schema with `VERIFIED` / `INFERRED` / `UNKNOWN` evidence tagging (`models.py`, `pipeline.py`)
+## Implemented (`v0.4.0`)
+- 7-stage schema with `VERIFIED` / `INFERRED` / `UNKNOWN` evidence tagging, `build_goal` profiles (`personal`, `small_batch`, `mass_production`), and `hardware_revision` progression (`models.py`, `pipeline.py`)
 - Domain-aware public OSINT query planner (`water`, `air`, `thermal`, `electronics`, `general`) and USPTO/FCC adapters (`osint.py`)
-- Hardware and consumable raw-material ratio (Idiot Index), All-Elements Patent FTO check, 4-bucket constraint audit, and volume BOM margin model (`analysis.py`)
-- Automated clean-room compliance scanner (`phyre check --strict`) and PR DCO check (`compliance.py`)
-- Zero-dependency CLI, 18-tool stdio MCP server, safe auto-detecting `phyre setup`, Agent Skill, and minimalist HTML technical brief (`cli.py`, `mcp_server.py`, `web_ui.py`)
+- Built-in commodity raw-material reference catalog (`materials.py`), Idiot Index ratio, All-Elements Patent FTO check, 4-bucket Chesterton's Fence constraint audit, and volume BOM margin model (`analysis.py`)
+- Universal engineering kernel (`engineering.py`, `physics.py`, `verification.py`): Ohm's law & ampacity, thermal rise, rotational power conservation, 3D volume packing & RSS tolerance stack-up, typed Interface Control Document (ICD) graph solver, FMEA risk priority, CadQuery AST/runtime verification, and C++ firmware + silicon-aware MCU pin-safety gate
+- Single-source-of-truth 3D geometry primitives driving `Studio 3D` / `Exploded 3D` / `X-Ray`, binary STL mesh export, and `cad_starter.py` (`geometry.py`, `generators.py`, `web_ui.py`)
+- Zero-dependency CLI (`phyre demo`, `phyre ui`, `phyre setup`, `phyre retro`), 26-tool stdio MCP server (`mcp_server.py`), clean-room compliance gate (`compliance.py`), `phyre-hw` PyPI packaging, and automated GitHub Pages 3D demo deployment
 
 ---
 
@@ -24,8 +25,8 @@ If you have an engineering approach, trade-off analysis, or prototype for any qu
 
 ### 2. Raw-Atom Material Cost Floors
 **Goal:** Estimate raw material floors accurately for any physical product category without manual lookup.
-- Should PhyRE ship a lightweight, versioned commodity reference table (polymers, metals, glass, battery cells, PCBs) in the stdlib core, or query an external open dataset?
-- How should uncertainty ranges (spot price volatility, alloy grades, regional manufacturing) be represented in the ratio calculation?
+- `src/phyre/materials.py` now ships a lightweight built-in commodity reference table (polymers, metals, glass, cells, PCBs). Which alloys, specialty elastomers, magnet grades, and food-contact grades are highest priority to add next?
+- How should uncertainty ranges (spot price volatility, alloy grades, regional manufacturing) be represented in the Idiot Index calculation?
 
 ### 3. Quantitative Physics Checks
 **Goal:** Catch physically impossible designs before synthesis.
@@ -44,7 +45,7 @@ If you have an engineering approach, trade-off analysis, or prototype for any qu
 
 ### 6. Distribution & Agent Discovery
 **Goal:** Make installation one command for both hardware engineers and AI coding agents.
-- Should the primary distribution channel be PyPI (`uvx phyre setup` / `pip install phyre`), a standalone install script, native plugin marketplaces, or all three?
+- Core distribution targets PyPI as **`phyre-hw`** (`uvx phyre-hw demo` / `pip install phyre-hw`, exposing the `phyre` CLI) plus native agent plugin manifests. Should we also publish Homebrew formulas, MCP Registry entries, or standalone zipapp binaries?
 
 ---
 
