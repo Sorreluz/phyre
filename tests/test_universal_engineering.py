@@ -262,7 +262,30 @@ class TestUniversalEngineeringKernel(unittest.TestCase):
             self.assertIn("connection-map-wrap", html_out)
             self.assertIn("btn-connections", html_out)
             self.assertIn("draw3DCurve", html_out)
+            self.assertIn("FLOW_LABELS", html_out)
+            self.assertIn("Drive / material path", html_out)
             self.assertIn("viewer-legend", html_out)
+
+            # 3. Retrospective audit must flag missing flow diagrams and unlinked 3D part codes
+            from phyre.retrospective import audit_engine_gaps
+
+            reloaded.hydraulic_or_mechanical_mermaid = ""
+            reloaded.electrical_mermaid = ""
+            gap_ids_missing = {g["id"] for g in audit_engine_gaps(reloaded)["gaps"]}
+            self.assertIn("missing_system_flow_diagrams", gap_ids_missing)
+
+            reloaded.hydraulic_or_mechanical_mermaid = "flowchart LR\n  IN[Feed] --> M[P01 Drive Motor] --> OUT[P02 Filter Cylinder]"
+            reloaded.electrical_mermaid = "flowchart LR\n  PSU[P03 Brick] --> M[P01 Drive Motor]"
+            # Primitives above lack P01/P02 codes -> should trigger unlinked_3d_connection_codes
+            gap_ids_unlinked = {g["id"] for g in audit_engine_gaps(reloaded)["gaps"]}
+            self.assertNotIn("missing_system_flow_diagrams", gap_ids_unlinked)
+            self.assertIn("unlinked_3d_connection_codes", gap_ids_unlinked)
+
+            # Tag primitives with matching P01/P02 codes -> unlinked_3d_connection_codes clears cleanly
+            reloaded.geometry_primitives[1].label = "P01 Drive Motor"
+            reloaded.geometry_primitives[2].label = "P02 Filter Cylinder"
+            gap_ids_linked = {g["id"] for g in audit_engine_gaps(reloaded)["gaps"]}
+            self.assertNotIn("unlinked_3d_connection_codes", gap_ids_linked)
 
 
 if __name__ == "__main__":

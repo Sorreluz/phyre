@@ -261,6 +261,53 @@ def audit_engine_gaps(project: PhysicalProject, workspace: Path | None = None) -
             }
         )
 
+    # 6.5. Universal visual connection diagrams & 3D part-code anchor coverage
+    has_mat_flow = bool((project.hydraulic_or_mechanical_mermaid or "").strip())
+    has_elec_flow = bool((project.electrical_mermaid or "").strip())
+    if not has_mat_flow or not has_elec_flow:
+        missing_flows = []
+        if not has_mat_flow:
+            missing_flows.append("hydraulic_or_mechanical_mermaid")
+        if not has_elec_flow:
+            missing_flows.append("electrical_mermaid")
+        gaps.append(
+            {
+                "id": "missing_system_flow_diagrams",
+                "area": "workspace/project.json",
+                "severity": "MEDIUM",
+                "summary": "Missing Stage 5 material/mechanical or electrical flow diagram for the Build Manual.",
+                "evidence": f"Empty field(s): {', '.join(missing_flows)}",
+                "proposed_fix": "Populate both hydraulic_or_mechanical_mermaid and electrical_mermaid with part codes (P01, P02, ...) and connector labels so the Build Manual renders both flow diagrams and the part-to-part connection guide.",
+            }
+        )
+
+    prims = getattr(project, "geometry_primitives", None) or []
+    if len(prims) >= 2 and (has_mat_flow or has_elec_flow):
+        prim_codes = {
+            c.upper()
+            for p in prims
+            for c in re.findall(r"\b[PC]\d{2}\b", str(getattr(p, "label", "")), flags=re.IGNORECASE)
+        }
+        flow_codes = {
+            c.upper()
+            for c in re.findall(
+                r"\b[PC]\d{2}\b",
+                f"{project.hydraulic_or_mechanical_mermaid or ''}\n{project.electrical_mermaid or ''}",
+                flags=re.IGNORECASE,
+            )
+        }
+        if len(prim_codes & flow_codes) < 2:
+            gaps.append(
+                {
+                    "id": "unlinked_3d_connection_codes",
+                    "area": "workspace/project.json",
+                    "severity": "MEDIUM",
+                    "summary": "Three-dimensional geometry primitives do not share part codes (P01, P02, ...) with the Stage 5 flow diagrams.",
+                    "evidence": f"Primitive codes: {sorted(prim_codes) or ['none']}; flow diagram codes: {sorted(flow_codes) or ['none']}.",
+                    "proposed_fix": "Prefix geometry_primitives labels and Stage 5 Mermaid node labels with matching part codes (e.g., 'P01 Booster Pump') so live 3D connection lines and part badges snap onto every component automatically.",
+                }
+            )
+
     # 7. Visual studio renders presence (informational when workspace is provided)
     if workspace and workspace.exists():
         from .web_ui import discover_visual_assets

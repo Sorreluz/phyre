@@ -1598,18 +1598,49 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 
     const MAT_GRAPH = parseMermaidGraph(P.hydraulic_or_mechanical_mermaid);
     const ELEC_GRAPH = parseMermaidGraph(P.electrical_mermaid);
+    const FLOW_DOMAIN = /water|osmosis|espresso|fluid|pump|hydro|liquid/i.test(P.category || "")
+      ? "fluid"
+      : /air|hepa|fan|blower|ventilat|fume|purifier/i.test(P.category || "")
+        ? "air"
+        : "mechanical";
+    const FLOW_LABELS = FLOW_DOMAIN === "fluid"
+      ? {
+          title: "1. Water & tubing path (where water enters, splits, and exits)",
+          flow: "Flow Tube",
+          clean: "Clean Tube",
+          waste: "Waste Tube",
+          legFlow: "Pressurized / feed tube",
+          legClean: "Clean output tube",
+          legWaste: "Waste / reject tube",
+          defaultVia: "1/4-in push-fit tube (push 14 mm deep)",
+        }
+      : FLOW_DOMAIN === "air"
+        ? {
+            title: "1. Airflow & filter path (where air enters, filters, and exits)",
+            flow: "Airflow Path",
+            clean: "Clean Air",
+            waste: "Exhaust Path",
+            legFlow: "Intake airflow path",
+            legClean: "Clean air output",
+            legWaste: "Exhaust / bypass path",
+            defaultVia: "Sealed airflow duct / gasket",
+          }
+        : {
+            title: "1. Material & mechanical path (drive chain and material flow)",
+            flow: "Mechanical",
+            clean: "Output Path",
+            waste: "Byproduct",
+            legFlow: "Drive / material path",
+            legClean: "Finished output path",
+            legWaste: "Reject / exhaust path",
+            defaultVia: "Direct mechanical coupling / path",
+          };
 
     const renderSystemFlowDiagram = () => {
       let shown = false;
       const matRes = buildFlowSvg(MAT_GRAPH, "material");
       if (matRes.svg) {
-        const catLow = String(P.category || "").toLowerCase();
-        const matTitle = /water|osmosis|espresso|fluid|pump/i.test(catLow)
-          ? "1. Water & tubing path (where water enters, splits, and exits)"
-          : /air|hepa|fan|purifier/i.test(catLow)
-            ? "1. Airflow & filter path"
-            : "1. Material & mechanical path";
-        document.getElementById("flow-material-label").textContent = matTitle;
+        document.getElementById("flow-material-label").textContent = FLOW_LABELS.title;
         document.getElementById("system-flow-svg").innerHTML = matRes.svg;
         document.getElementById("flow-material-block").style.display = "block";
         shown = true;
@@ -1660,12 +1691,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const toName = MAT_GRAPH.nodes.get(e.to) || e.to;
         const isWaste = /reject|waste|brine|drain|exhaust/i.test(e.label + " " + toName);
         const isClean = /clean|permeate|pure|cup|pitcher|carafe/i.test(e.label + " " + toName);
-        const badgeClass = isWaste ? "conn-waste" : (isClean ? "conn-clean" : "conn-fluid");
-        const badgeText = isWaste ? "Waste Tube" : (isClean ? "Clean Tube" : "Flow Tube");
+        const badgeClass = isWaste ? "conn-waste" : (isClean ? "conn-clean" : (FLOW_DOMAIN === "mechanical" ? "conn-mech" : "conn-fluid"));
+        const badgeText = isWaste ? FLOW_LABELS.waste : (isClean ? FLOW_LABELS.clean : FLOW_LABELS.flow);
         const hint = findContractHint(fromName, toName);
         const via = e.label
           ? (hint ? `${e.label} · ${hint}` : e.label)
-          : (hint || (/water|osmosis|fluid/i.test(P.category || "") ? "1/4-in push-fit tube (push 14 mm deep)" : "Direct flow connection"));
+          : (hint || FLOW_LABELS.defaultVia);
         seenPairs.add(`${fromName}=>${toName}`);
         connRows.push({ badgeClass, badgeText, fromName, via, toName });
       });
@@ -2781,9 +2812,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       legendEl.style.display = "flex";
       const lineKey = `
         <div style="width:100%;display:flex;flex-wrap:wrap;justify-content:center;gap:10px 16px;padding-bottom:6px;margin-bottom:4px;border-bottom:1px solid var(--border);font-weight:600;">
-          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:3px;background:#0284c7;display:inline-block;border-radius:2px;"></span>Pressurized / feed tube</span>
-          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:3px;background:#16a34a;display:inline-block;border-radius:2px;"></span>Clean output tube</span>
-          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:0;border-top:2.5px dashed #d97706;display:inline-block;"></span>Waste / reject tube</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:3px;background:#0284c7;display:inline-block;border-radius:2px;"></span>${esc(FLOW_LABELS.legFlow)}</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:3px;background:#16a34a;display:inline-block;border-radius:2px;"></span>${esc(FLOW_LABELS.legClean)}</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:0;border-top:2.5px dashed #d97706;display:inline-block;"></span>${esc(FLOW_LABELS.legWaste)}</span>
           <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:2.5px;background:#dc2626;display:inline-block;border-radius:2px;"></span>Power wire</span>
           <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:0;border-top:2px dashed #7c3aed;display:inline-block;"></span>Control signal wire</span>
         </div>
