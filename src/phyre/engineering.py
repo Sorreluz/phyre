@@ -14,6 +14,12 @@ Applies domain-independent conservation laws and systems-engineering checks to a
 11. Dynamics & Vibration Isolation (f_drive / f_n > sqrt(2) resonance avoidance)
 12. Assembly Geometry: Minimum Tube/Cable Bend Radius, Wall Thickness & Fastener Edge Margin
 13. Material Science & Safety: Galvanic Corrosion, Polymer Heat Deflection & Wet-to-Dry Electrical Clearance
+14. Acoustics & Psychoacoustics: Logarithmic Decibel Addition & Speed-Derating Noise Savings
+15. Ergonomics & Human Safety Physiology: ISO 13732-1 Burn Thresholds, Tank Lift Mass & Pinch-Point Guarding
+16. Microbiology, Hygiene & Water Chemistry: Biofilm Stagnation, Potable Material Spec & Mineral Scaling
+17. Reliability Physics & Chemical Aging: Arrhenius 10 C Thermal-Aging Law & High-Speed Bearing Life
+18. Control Theory & Fail-Safe Dynamics: Actuator Fault-Lockout States & Heater Thermal-Runaway Feedback
+19. Electrical Isolation & EMC: Internal Mains AC Isolation/Fusing & Analog Sensor Supply Decoupling
 """
 
 from __future__ import annotations
@@ -44,6 +50,9 @@ _GPD_RE = re.compile(r"\b(\d{2,4})\s*GPD\b", re.IGNORECASE)
 _AWG_RE = re.compile(r"\b(10|12|14|16|18|20|22|24|26)\s*AWG\b", re.IGNORECASE)
 _STALL_AMP_RE = re.compile(r"(?:stall|inrush|peak)\s*(?:current)?\s*[:=]?\s*~?(\d{1,3}(?:\.\d+)?)\s*A\b", re.IGNORECASE)
 _SHAFT_DIA_RE = re.compile(r"\b(\d{1,2}(?:\.\d+)?)\s*mm\s*(?:d-?shaft|shaft|spindle|od\s*shaft)\b", re.IGNORECASE)
+_DB_RE = re.compile(r"\b(\d{2,3}(?:\.\d+)?)\s*dB(?:\(?A\)?)?\b", re.IGNORECASE)
+_LITER_RE = re.compile(r"\b(\d{1,2}(?:\.\d+)?)\s*(?:L(?![A-Za-z/])|liters?|litres?)\b")
+_ML_RE = re.compile(r"\b(\d{2,5})\s*mL\b", re.IGNORECASE)
 
 # Copper wire gauge -> conductor cross-sectional area (mm^2)
 _AWG_AREA_MM2: dict[int, float] = {
@@ -1481,8 +1490,513 @@ def evaluate_material_and_safety(
     }
 
 
+def evaluate_acoustics(project: PhysicalProject) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 14: Acoustics & Psychoacoustics — Logarithmic Decibel Addition & Speed-Derating Savings."""
+    issues: list[dict[str, Any]] = []
+    sources: list[tuple[str, float, int]] = []
+    for item in project.bom:
+        txt = f"{item.item} {item.specification}"
+        matches = [float(m.group(1)) for m in _DB_RE.finditer(txt)]
+        if not matches:
+            continue
+        lvl = max(matches)
+        qty = max(1, int(item.proto_qty or 1))
+        sources.append((item.item, lvl, qty))
+
+    combined_dba = None
+    dominant_source = None
+    dominant_dba = None
+    derated_80pct_dba = None
+    if sources:
+        linear_sum = sum(qty * (10.0 ** (lvl / 10.0)) for _, lvl, qty in sources)
+        combined_dba = round(10.0 * math.log10(linear_sum), 1)
+        dom_name, dom_lvl, _ = max(sources, key=lambda s: s[1] + 10.0 * math.log10(s[2]))
+        dominant_source = dom_name
+        dominant_dba = round(dom_lvl, 1)
+        # Acoustic fan/rotary affinity law: reducing speed to 80% cuts aerodynamic sound by ~50*log10(0.8) = -4.8 dB
+        derated_80pct_dba = round(combined_dba + 50.0 * math.log10(0.8), 1)
+
+        if combined_dba > 75.0:
+            issues.append(
+                {
+                    "check": "acoustic_noise_excessive",
+                    "severity": "ERROR",
+                    "component": dominant_source,
+                    "message": (
+                        f"Combined acoustic output ({combined_dba:.1f} dBA across {len(sources)} rated source(s); "
+                        f"dominant: {dominant_source} at {dominant_dba:.1f} dBA) exceeds 75 dBA residential fatigue "
+                        f"ceiling. Upsize impeller and run at 80% speed (~{derated_80pct_dba:.1f} dBA) or add acoustic enclosure."
+                    ),
+                }
+            )
+        elif combined_dba > 65.0:
+            issues.append(
+                {
+                    "check": "acoustic_noise_high",
+                    "severity": "WARNING",
+                    "component": dominant_source,
+                    "message": (
+                        f"Combined acoustic output ({combined_dba:.1f} dBA; dominant: {dominant_source}) exceeds "
+                        f"quiet indoor target (65 dBA). Running a larger actuator at 80% speed saves ~4.8 dB "
+                        f"(~{derated_80pct_dba:.1f} dBA)."
+                    ),
+                }
+            )
+
+    return issues, {
+        "sources_count": len(sources),
+        "combined_dba": combined_dba,
+        "dominant_source": dominant_source,
+        "dominant_dba": dominant_dba,
+        "derated_80pct_dba": derated_80pct_dba,
+    }
+
+
+def evaluate_ergonomics_and_human_safety(
+    project: PhysicalProject,
+    elec_metrics: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 15: Ergonomics & Human Safety Physiology — ISO 13732-1 Burn Thresholds, Tank Lift Mass & Pinch Guarding."""
+    issues: list[dict[str, Any]] = []
+    mat_name, _ = _detect_structural_material(project)
+    eff_mat = mat_name or "aluminum"
+    is_metal = eff_mat in ("aluminum", "steel", "stainless", "brass", "copper")
+    warn_c = 55.0 if is_metal else 65.0
+    err_c = 65.0 if is_metal else 75.0
+    op_temp_c = float(elec_metrics.get("estimated_steady_temp_c") or 25.0)
+
+    if op_temp_c > err_c:
+        issues.append(
+            {
+                "check": "human_burn_hazard",
+                "severity": "ERROR",
+                "component": f"Outer Touch Surface ({eff_mat})",
+                "message": (
+                    f"Steady-state surface temperature ({op_temp_c:.1f} C) exceeds ISO 13732-1 human skin burn limit "
+                    f"({err_c:.0f} C for {eff_mat}). Add thermal insulation, active cooling, or a protective outer guard."
+                ),
+            }
+        )
+    elif op_temp_c > warn_c:
+        issues.append(
+            {
+                "check": "human_burn_margin",
+                "severity": "WARNING",
+                "component": f"Outer Touch Surface ({eff_mat})",
+                "message": (
+                    f"Steady-state temperature ({op_temp_c:.1f} C) exceeds comfortable sustained-touch threshold "
+                    f"({warn_c:.0f} C for {eff_mat}); isolate touch surfaces or increase airflow."
+                ),
+            }
+        )
+
+    # Removable water tank / carafe / bin filled lift ergonomics (single-hand countertop guideline <= 4.5 kg)
+    max_tank_l = 0.0
+    max_tank_name = None
+    for item in project.bom:
+        txt = f"{item.item} {item.specification}"
+        low = txt.lower()
+        if not any(k in low for k in ("tank", "reservoir", "carafe", "pitcher", "bucket", "cassette", "bin")):
+            continue
+        if "fixed" in low and "removable" not in low:
+            continue
+        vol_l = 0.0
+        for m in _LITER_RE.finditer(txt):
+            vol_l = max(vol_l, float(m.group(1)))
+        for m in _ML_RE.finditer(txt):
+            vol_l = max(vol_l, float(m.group(1)) / 1000.0)
+        if vol_l > max_tank_l:
+            max_tank_l = vol_l
+            max_tank_name = item.item
+
+    max_lift_kg = round(max_tank_l * 1.0 + 0.45, 2) if max_tank_l > 0 else None
+    if max_lift_kg is not None and max_lift_kg > 7.0:
+        issues.append(
+            {
+                "check": "ergonomic_lift_overload",
+                "severity": "ERROR",
+                "component": max_tank_name or "Removable Reservoir",
+                "message": (
+                    f"Filled {max_tank_name} ({max_tank_l:.1f} L water + vessel ~ {max_lift_kg:.1f} kg) exceeds "
+                    "safe single-hand countertop lift limit (> 7.0 kg). Split into smaller chambers or plumb direct feed."
+                ),
+            }
+        )
+    elif max_lift_kg is not None and max_lift_kg > 4.5:
+        issues.append(
+            {
+                "check": "ergonomic_lift_heavy",
+                "severity": "WARNING",
+                "component": max_tank_name or "Removable Reservoir",
+                "message": (
+                    f"Filled {max_tank_name} (~{max_lift_kg:.1f} kg at {max_tank_l:.1f} L) exceeds comfortable "
+                    "single-hand lift target (4.5 kg); verify sturdy two-handed grip or reduce reservoir volume."
+                ),
+            }
+        )
+
+    # Finger pinch-point guarding on exposed rotating/cutting assemblies
+    bom_low = " ".join(f"{b.item} {b.specification}" for b in project.bom).lower()
+    has_pinch_hazard = any(
+        k in bom_low for k in ("blade", "burr", "spur gear", "chain drive", "belt drive", "auger", "crusher", "cutting")
+    )
+    all_safety_text = (
+        f"{bom_low} {(project.enclosure.notes or '').lower()} "
+        + " ".join(project.firmware_state_machine).lower()
+        + " ".join(f"{f.failure_mode} {f.hardware_safeguard}" for f in project.fmea_items).lower()
+    )
+    guard_present = any(
+        k in all_safety_text
+        for k in ("guard", "grille", "mesh", "shroud", "cover", "interlock", "lid", "hopper", "chute", "housing", "baffle", "finger")
+    )
+    if has_pinch_hazard and len(project.bom) >= 5 and not guard_present:
+        issues.append(
+            {
+                "check": "pinch_point_guard_missing",
+                "severity": "WARNING",
+                "component": "Moving Mechanism Guarding",
+                "message": (
+                    "Rotating or cutting mechanism (burr/blade/gear/belt) detected without a documented finger guard, "
+                    "hopper baffle, shroud, or lid safety interlock."
+                ),
+            }
+        )
+
+    return issues, {
+        "outer_touch_material": eff_mat,
+        "touch_temp_c": round(op_temp_c, 1),
+        "touch_burn_limit_c": warn_c,
+        "max_removable_tank_liters": round(max_tank_l, 2) if max_tank_l > 0 else None,
+        "max_removable_lift_kg": max_lift_kg,
+        "moving_hazard_guarded": guard_present if has_pinch_hazard else True,
+    }
+
+
+def evaluate_hygiene_and_chemistry(
+    project: PhysicalProject,
+    elec_metrics: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 16: Microbiology, Hygiene & Water Chemistry — Biofilm Control, Potable Materials & Mineral Scaling."""
+    issues: list[dict[str, Any]] = []
+    cat_and_bom = (f"{project.category} " + " ".join(f"{b.item} {b.specification}" for b in project.bom)).lower()
+    is_wet = any(
+        k in cat_and_bom
+        for k in ("water", "osmosis", "purifier", "espresso", "coffee", "beverage", "humidifier", "mop", "boiler", "kettle", "brewer", "carafe")
+    )
+    is_food_contact = any(
+        k in cat_and_bom
+        for k in ("water", "osmosis", "purifier", "espresso", "coffee", "beverage", "drinking", "potable", "food", "grinder", "mill", "carafe", "brewer")
+    )
+    all_ctx = (
+        f"{cat_and_bom} {(project.enclosure.notes or '').lower()} "
+        + " ".join(project.firmware_state_machine).lower()
+        + " ".join(f"{t.resolution} {t.rationale}" for t in project.tradeoffs).lower()
+        + " ".join(f"{v.name} {v.test_method}" for v in project.validation_tests).lower()
+    )
+
+    has_vessel = any(k in cat_and_bom for k in ("tank", "reservoir", "cassette", "basin", "sump", "carafe", "pitcher"))
+    biofilm_ok = any(
+        k in all_ctx
+        for k in ("drain", "flush", "purge", "removable", "washable", "dishwasher", "uv", "sanitize", "dry", "empty", "rinse", "clean")
+    )
+    if is_wet and has_vessel and len(project.bom) >= 5 and not biofilm_ok:
+        issues.append(
+            {
+                "check": "biofilm_stagnation_risk",
+                "severity": "WARNING",
+                "component": "Water Reservoir Hygiene",
+                "message": (
+                    "Water storage vessel detected without a drain, auto-flush cycle, removable washable tank, "
+                    "or drying/sanitization plan; standing water develops bacterial biofilm within 48-72 hours."
+                ),
+            }
+        )
+
+    has_wetted_parts = any(
+        k in cat_and_bom for k in ("tubing", "hose", "pump", "valve", "tank", "reservoir", "spout", "filter", "membrane")
+    )
+    food_spec_ok = any(
+        k in cat_and_bom
+        for k in (
+            "food-grade", "food grade", "food-safe", "food safe", "nsf", "fda", "potable",
+            "bpa-free", "bpa free", "borosilicate", "316l", "304", "platinum-cured",
+            "epdm", "silicone", "ptfe", "lldpe", "polypropylene",
+        )
+    )
+    if is_food_contact and has_wetted_parts and len(project.bom) >= 5 and not food_spec_ok:
+        issues.append(
+            {
+                "check": "food_contact_certification_missing",
+                "severity": "WARNING",
+                "component": "Wetted / Food-Contact Path",
+                "message": (
+                    "Drinking-water or food-contact product does not specify food-safe wetted materials "
+                    "(e.g., NSF/FDA silicone, LLDPE, EPDM, borosilicate glass, or 316L/304 stainless steel)."
+                ),
+            }
+        )
+
+    heated_water = is_wet and any(
+        k in cat_and_bom for k in ("boiler", "thermoblock", "heating element", "immersion heater", "steam", "kettle", "water heater")
+    )
+    scale_ok = any(
+        k in all_ctx
+        for k in ("descale", "descaling", "citric", "softener", "resin", "reverse osmosis", "ro membrane", "filter", "flush", "purge")
+    )
+    if heated_water and len(project.bom) >= 5 and not scale_ok:
+        issues.append(
+            {
+                "check": "mineral_scaling_risk",
+                "severity": "WARNING",
+                "component": "Heated Water Path",
+                "message": (
+                    "Heated water (> 60 C) precipitates calcium/magnesium scale inside boilers and valves; "
+                    "specify inlet filtration/softening or a serviceable descaling procedure."
+                ),
+            }
+        )
+
+    return issues, {
+        "is_wet_hygiene_domain": is_wet,
+        "is_food_contact_domain": is_food_contact,
+        "biofilm_mitigation_present": biofilm_ok if (is_wet and has_vessel) else True,
+        "food_contact_materials_specified": food_spec_ok if (is_food_contact and has_wetted_parts) else True,
+        "heated_water_present": heated_water,
+        "scale_mitigation_present": scale_ok if heated_water else True,
+    }
+
+
+def evaluate_reliability_and_aging(
+    project: PhysicalProject,
+    elec_metrics: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 17: Reliability Physics & Chemical Aging — Arrhenius 10 C Rule & High-Speed Bearing Life."""
+    issues: list[dict[str, Any]] = []
+    op_temp_c = float(elec_metrics.get("estimated_steady_temp_c") or 25.0)
+    # Arrhenius 10 C rule: every +10 C above 25 C baseline halves nominal electrolytic capacitor & elastomer seal life
+    raw_factor = 2.0 ** -((op_temp_c - 25.0) / 10.0)
+    life_multiplier = round(min(1.0, raw_factor), 3)
+
+    if op_temp_c >= 75.0:
+        issues.append(
+            {
+                "check": "arrhenius_thermal_aging_critical",
+                "severity": "ERROR",
+                "component": "Electronics & Elastomer Seals",
+                "message": (
+                    f"Internal operating temperature ({op_temp_c:.1f} C) cuts nominal capacitor and seal service life "
+                    f"to {life_multiplier:.2f}x of 25 C baseline (Arrhenius 10 C halving law). Add forced cooling or derate load."
+                ),
+            }
+        )
+    elif op_temp_c >= 55.0:
+        issues.append(
+            {
+                "check": "arrhenius_thermal_aging_high",
+                "severity": "WARNING",
+                "component": "Electronics & Elastomer Seals",
+                "message": (
+                    f"Internal operating temperature ({op_temp_c:.1f} C) reduces nominal component aging life to "
+                    f"~{life_multiplier:.2f}x of 25 C baseline; specify 105 C capacitors, FKM/silicone seals, or improve ventilation."
+                ),
+            }
+        )
+
+    bom_low = " ".join(f"{b.item} {b.specification}" for b in project.bom).lower()
+    max_rpm = 0.0
+    for item in project.bom:
+        for m in _RPM_RE.finditer(f"{item.item} {item.specification}"):
+            max_rpm = max(max_rpm, float(m.group(1)))
+    has_sleeve = any(k in bom_low for k in ("sleeve bearing", "plain bushing", "bronze bushing", "plastic bushing"))
+    has_sealed_ball = any(
+        k in bom_low for k in ("ball bearing", "608", "6202", "606", "2rs", "zz", "angular contact", "roller bearing")
+    )
+    if has_sleeve and max_rpm >= 1500.0 and not has_sealed_ball:
+        issues.append(
+            {
+                "check": "bearing_wear_life_risk",
+                "severity": "WARNING",
+                "component": "Rotary Shaft Bearings",
+                "message": (
+                    f"High-speed rotary load ({max_rpm:.0f} RPM) specifies sleeve/plain bushings without sealed ball "
+                    "bearings (e.g., 2RS sealed deep-groove bearings); accelerated wear and seizure risk."
+                ),
+            }
+        )
+
+    return issues, {
+        "operating_temp_c": round(op_temp_c, 1),
+        "arrhenius_life_multiplier": life_multiplier,
+        "max_rpm_detected": round(max_rpm, 0) if max_rpm > 0 else None,
+        "sealed_bearings_specified": has_sealed_ball,
+    }
+
+
+def evaluate_control_and_failsafes(project: PhysicalProject) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 18: Control Theory & Fail-Safe Dynamics — Fault-Lockout States & Heater Thermal-Runaway Feedback."""
+    issues: list[dict[str, Any]] = []
+    bom_low = " ".join(f"{b.item} {b.specification}" for b in project.bom).lower()
+    has_controller = any(
+        k in bom_low
+        for k in ("esp32", "stm32", "mcu", "microcontroller", "arduino", "rp2040", "pico", "controller", "control pcba")
+    )
+    has_active_actuator = any(
+        k in bom_low
+        for k in ("pump", "heater", "boiler", "thermoblock", "motor", "solenoid", "valve", "blower", "compressor", "blade", "burner")
+    )
+    states = project.firmware_state_machine or []
+    states_low = " ".join(states).lower()
+    failsafe_present = any(
+        k in states_low
+        for k in (
+            "fault", "lockout", "shutoff", "shut-off", "e-stop", "estop", "emergency",
+            "cutoff", "cut-off", "watchdog", "abort", "error", "safe_off", "safe off",
+            "overtemp", "overcurrent", "leak", "kill", "stop",
+        )
+    )
+    if has_controller and has_active_actuator and len(states) >= 3 and not failsafe_present:
+        issues.append(
+            {
+                "check": "control_failsafe_state_missing",
+                "severity": "WARNING",
+                "component": "Controller State Machine",
+                "message": (
+                    "Microcontroller drives active electromechanical/thermal actuators, but firmware_state_machine "
+                    "contains no explicit FAULT/LOCKOUT/SHUTOFF fail-safe state to de-energize outputs on sensor or watchdog failure."
+                ),
+            }
+        )
+
+    # Active heater without temperature feedback or hardware thermal cutoff -> thermal runaway / fire hazard
+    has_heater = any(
+        k in bom_low for k in ("heating element", "boiler", "thermoblock", "immersion heater", "cartridge heater", "silicone heater", "ptc heater")
+    )
+    has_temp_feedback = any(
+        k in bom_low + " " + states_low
+        for k in ("ntc", "thermistor", "thermocouple", "pt100", "rtd", "temp sensor", "temperature", "thermal fuse", "thermostat", "ds18b20", "max31855")
+    )
+    if has_controller and has_heater and not has_temp_feedback:
+        issues.append(
+            {
+                "check": "thermal_runaway_sensor_missing",
+                "severity": "ERROR",
+                "component": "Thermal Control Loop",
+                "message": (
+                    "Active heating element controlled by a microcontroller has no closed-loop temperature sensor "
+                    "(NTC/thermocouple/RTD) or hardware thermal fuse; open-loop heating creates a thermal runaway fire hazard."
+                ),
+            }
+        )
+
+    return issues, {
+        "has_controller": has_controller,
+        "has_active_actuator": has_active_actuator,
+        "state_count": len(states),
+        "failsafe_state_present": failsafe_present if (has_controller and has_active_actuator and states) else True,
+        "thermal_runaway_protected": has_temp_feedback if has_heater else True,
+    }
+
+
+def evaluate_isolation_and_emc(
+    project: PhysicalProject,
+    elec_metrics: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 19: Electrical Isolation & Electromagnetic Compatibility — Mains Safety & Analog Sensor Decoupling."""
+    issues: list[dict[str, Any]] = []
+    bom_low = " ".join(f"{b.item} {b.specification}" for b in project.bom).lower()
+    all_ctx = (
+        f"{bom_low} {(project.enclosure.notes or '').lower()} "
+        + " ".join(f"{f.failure_mode} {f.hardware_safeguard}" for f in project.fmea_items).lower()
+    )
+
+    internal_mains_items: list[str] = []
+    has_external_brick = False
+    has_battery = False
+    for item in project.bom:
+        low = f"{item.item} {item.specification}".lower()
+        if any(k in low for k in ("battery", "lipo", "li-ion", "lithium", "18650", "21700", "lifepo4")):
+            has_battery = True
+        is_ext_brick = any(
+            k in low for k in ("external", "desktop", "brick", "wall adapter", "power adapter", "ul class ii", "class ii", "barrel jack", "usb-c pd")
+        )
+        if is_ext_brick:
+            has_external_brick = True
+            continue
+        if any(k in low for k in ("110v", "120v", "220v", "230v", "240v", "vac", "ac mains", "mains ac", "lrs-", "iec c14", "ac inlet", "mains heater", "ac motor")):
+            internal_mains_items.append(item.item)
+
+    internal_mains = bool(internal_mains_items)
+    has_fuse = any(k in all_ctx for k in ("fuse", "breaker", "polyfuse", "overcurrent", "gfci", "rcd"))
+    has_ground_or_iso = any(
+        k in all_ctx
+        for k in ("earth", "protective earth", "pe ground", "grounding", "grounded", "double insulated", "class ii", "terminal cover", "creepage", "enclosed", "strain relief")
+    )
+    if internal_mains and not has_fuse:
+        issues.append(
+            {
+                "check": "mains_overcurrent_protection_missing",
+                "severity": "WARNING",
+                "component": internal_mains_items[0],
+                "message": (
+                    f"Internal mains AC component ({internal_mains_items[0]}) detected without an explicit fuse, "
+                    "circuit breaker, or GFCI overcurrent protection in the parts list."
+                ),
+            }
+        )
+    if internal_mains and not has_ground_or_iso:
+        issues.append(
+            {
+                "check": "mains_isolation_grounding_missing",
+                "severity": "WARNING",
+                "component": internal_mains_items[0],
+                "message": (
+                    f"Internal mains AC wiring ({internal_mains_items[0]}) detected without documented protective earth "
+                    "grounding, double insulation, terminal covers, or strain relief (or switch to a certified external Class II DC brick)."
+                ),
+            }
+        )
+
+    # Power-bus vs. sensitive analog sensor decoupling (EMC noise isolation)
+    bus_a = float(elec_metrics.get("estimated_bus_current_a") or 0.0)
+    has_inductive = any(k in bom_low for k in ("motor", "pump", "solenoid", "blower", "compressor", "grinder"))
+    has_analog_sensor = any(
+        k in bom_low for k in ("tds", "load cell", "hx711", "conductivity", "analog", "adc", "thermistor", "ntc", "pressure transducer", "strain gauge")
+    )
+    has_logic_reg = any(
+        k in bom_low for k in ("buck", "step-down", "ldo", "5v", "3.3v", "isolated", "optocoupler", "regulator", "usb")
+    )
+    if has_inductive and has_analog_sensor and bus_a >= 2.0 and len(project.bom) >= 5 and not has_logic_reg:
+        issues.append(
+            {
+                "check": "emc_sensor_supply_decoupling_missing",
+                "severity": "WARNING",
+                "component": "Analog Sensor Power Rail",
+                "message": (
+                    f"High-current inductive loads ({bus_a:.1f} A) share the build with sensitive analog sensors "
+                    "without a separate regulated/isolated 5V or 3.3V logic supply; switching noise will corrupt readings."
+                ),
+            }
+        )
+
+    if internal_mains:
+        mains_arch = "internal_mains_ac"
+    elif has_external_brick:
+        mains_arch = "external_low_voltage_brick"
+    elif has_battery:
+        mains_arch = "battery_powered"
+    else:
+        mains_arch = "low_voltage_dc"
+
+    return issues, {
+        "mains_architecture": mains_arch,
+        "internal_mains_detected": internal_mains,
+        "mains_protection_present": (has_fuse and has_ground_or_iso) if internal_mains else True,
+        "analog_sensor_decoupled": has_logic_reg if (has_inductive and has_analog_sensor) else True,
+    }
+
+
 def run_universal_engineering_checks(project: PhysicalProject) -> dict[str, Any]:
-    """Run all 13 domain-independent engineering, math, and physics laws on a project."""
+    """Run all 19 domain-independent engineering, math, physics, and scientific laws on a project."""
     elec_issues, elec_metrics = evaluate_electrical_and_thermal(project)
     rot_issues, rot_checks = evaluate_rotational_mechanics(project)
     pack_issues, pack_metrics = evaluate_packing_and_tolerances(project)
@@ -1496,6 +2010,12 @@ def run_universal_engineering_checks(project: PhysicalProject) -> dict[str, Any]
     mat_issues, mat_metrics = evaluate_material_and_safety(project, elec_metrics)
     ic_issues, ic_summaries = evaluate_interface_contracts(project)
     fmea_issues, fmea_metrics = evaluate_fmea_and_dfma(project)
+    acoust_issues, acoust_metrics = evaluate_acoustics(project)
+    ergo_issues, ergo_metrics = evaluate_ergonomics_and_human_safety(project, elec_metrics)
+    hyg_issues, hyg_metrics = evaluate_hygiene_and_chemistry(project, elec_metrics)
+    rel_issues, rel_metrics = evaluate_reliability_and_aging(project, elec_metrics)
+    ctrl_issues, ctrl_metrics = evaluate_control_and_failsafes(project)
+    iso_issues, iso_metrics = evaluate_isolation_and_emc(project, elec_metrics)
 
     all_issues = (
         elec_issues
@@ -1511,10 +2031,16 @@ def run_universal_engineering_checks(project: PhysicalProject) -> dict[str, Any]
         + mat_issues
         + ic_issues
         + fmea_issues
+        + acoust_issues
+        + ergo_issues
+        + hyg_issues
+        + rel_issues
+        + ctrl_issues
+        + iso_issues
     )
     return {
         "passed": not any(i["severity"] == "ERROR" for i in all_issues),
-        "laws_evaluated": 13,
+        "laws_evaluated": 19,
         "issues": all_issues,
         "electrical_and_thermal": elec_metrics,
         "electrical_transients": trans_metrics,
@@ -1529,4 +2055,10 @@ def run_universal_engineering_checks(project: PhysicalProject) -> dict[str, Any]
         "material_and_safety": mat_metrics,
         "interface_contracts": ic_summaries,
         "fmea_and_dfma": fmea_metrics,
+        "acoustics": acoust_metrics,
+        "ergonomics_and_safety": ergo_metrics,
+        "hygiene_and_chemistry": hyg_metrics,
+        "reliability_and_aging": rel_metrics,
+        "control_and_failsafes": ctrl_metrics,
+        "isolation_and_emc": iso_metrics,
     }

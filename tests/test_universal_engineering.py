@@ -435,9 +435,113 @@ class TestUniversalEngineeringKernel(unittest.TestCase):
         self.assertIn("polymer_thermal_deflection", ms_checks)
         self.assertIn("wet_dry_splash_clearance", ms_checks)
 
-        # Full runner reports all 13 universal laws evaluated
+        # Full runner reports all 19 universal laws evaluated
         full = run_universal_engineering_checks(make_synthetic_complete_project())
-        self.assertEqual(full["laws_evaluated"], 13)
+        self.assertEqual(full["laws_evaluated"], 19)
+
+    def test_all_six_cross_disciplinary_science_laws(self) -> None:
+        from phyre.engineering import (
+            evaluate_acoustics,
+            evaluate_control_and_failsafes,
+            evaluate_ergonomics_and_human_safety,
+            evaluate_hygiene_and_chemistry,
+            evaluate_isolation_and_emc,
+            evaluate_reliability_and_aging,
+        )
+        from phyre.models import BOMItem
+
+        # Law 14: Acoustics (2x 70 dBA fans = 73.0 dBA warning; 2x 74 dBA fans = 77.0 dBA error)
+        p_ac = make_synthetic_complete_project()
+        p_ac.bom = [
+            BOMItem("Airflow", "High-Speed Radial Fan", "24V blower, 74 dBA at 1m", 2, 25.0, 8.0),
+        ]
+        ac_issues, ac_m = evaluate_acoustics(p_ac)
+        self.assertAlmostEqual(ac_m["combined_dba"], 77.0, places=1)
+        self.assertLess(ac_m["derated_80pct_dba"], 73.0)
+        self.assertTrue(any(i["check"] == "acoustic_noise_excessive" and i["severity"] == "ERROR" for i in ac_issues))
+
+        # Law 15: Ergonomics & Human Safety (bare aluminum at 68 C burn hazard + 7.5 L tank > 7 kg + unguarded blade)
+        p_er = make_synthetic_complete_project()
+        p_er.enclosure.notes = "2.0 mm bare aluminum panel"
+        p_er.firmware_state_machine = ["IDLE: off"]
+        p_er.fmea_items = []
+        p_er.bom = [
+            BOMItem("Fluidics", "Removable Water Tank", "7.5 L molded tank", 1, 20.0, 5.0),
+            BOMItem("Drive", "Rotary Cutting Blade", "Stainless blade", 1, 15.0, 4.0),
+            BOMItem("Drive", "Motor", "24V DC motor", 1, 25.0, 8.0),
+            BOMItem("Power", "PSU", "24V brick", 1, 18.0, 6.0),
+            BOMItem("Frame", "Rail", "Aluminum rail", 1, 12.0, 3.0),
+        ]
+        er_issues, er_m = evaluate_ergonomics_and_human_safety(p_er, {"estimated_steady_temp_c": 68.0})
+        er_checks = {i["check"] for i in er_issues}
+        self.assertIn("human_burn_hazard", er_checks)
+        self.assertIn("ergonomic_lift_overload", er_checks)
+        self.assertIn("pinch_point_guard_missing", er_checks)
+        self.assertAlmostEqual(er_m["max_removable_lift_kg"], 7.95, places=2)
+
+        # Law 16: Microbiology, Hygiene & Water Chemistry (stagnant tank + unspecified wetted tubing + heated boiler)
+        p_hy = make_synthetic_complete_project()
+        p_hy.category = "countertop hot water brewer"
+        p_hy.enclosure.notes = "Sealed metal box"
+        p_hy.firmware_state_machine = ["IDLE: wait", "BREW: run pump"]
+        p_hy.tradeoffs = []
+        p_hy.validation_tests = []
+        p_hy.bom = [
+            BOMItem("Fluidics", "Internal Water Tank", "2.0 L plastic tank", 1, 15.0, 4.0),
+            BOMItem("Fluidics", "Water Tubing", "1/4-in vinyl hose", 1, 5.0, 1.0),
+            BOMItem("Thermal", "Immersion Boiler", "24V 80W water boiler", 1, 28.0, 9.0),
+            BOMItem("Fluidics", "Water Pump", "24V DC pump", 1, 22.0, 7.0),
+            BOMItem("Power", "External Brick", "24V UL Class II brick", 1, 20.0, 7.0),
+        ]
+        hy_issues, _ = evaluate_hygiene_and_chemistry(p_hy, {"estimated_steady_temp_c": 40.0})
+        hy_checks = {i["check"] for i in hy_issues}
+        self.assertIn("biofilm_stagnation_risk", hy_checks)
+        self.assertIn("food_contact_certification_missing", hy_checks)
+        self.assertIn("mineral_scaling_risk", hy_checks)
+
+        # Law 17: Reliability Physics & Chemical Aging (65 C -> Arrhenius ~0.063x + 3000 RPM plain sleeve bushing)
+        p_rl = make_synthetic_complete_project()
+        p_rl.bom = [
+            BOMItem("Drive", "High-Speed Spindle", "24V motor, 3000 RPM on plain bushing", 1, 30.0, 10.0),
+        ]
+        rl_issues, rl_m = evaluate_reliability_and_aging(p_rl, {"estimated_steady_temp_c": 65.0})
+        rl_checks = {i["check"] for i in rl_issues}
+        self.assertAlmostEqual(rl_m["arrhenius_life_multiplier"], 0.062, places=2)
+        self.assertIn("arrhenius_thermal_aging_high", rl_checks)
+        self.assertIn("bearing_wear_life_risk", rl_checks)
+
+        # Law 18: Control Theory & Fail-Safe Dynamics (MCU + boiler without temp sensor or fault lockout state)
+        p_ct = make_synthetic_complete_project()
+        p_ct.firmware_state_machine = ["IDLE: standby", "HEAT: energize element", "BREW: run pump"]
+        p_ct.bom = [
+            BOMItem("Electronics", "Controller", "ESP32-S3 microcontroller", 1, 12.0, 4.0),
+            BOMItem("Thermal", "Cartridge Heater", "24V 60W heating element", 1, 15.0, 4.0),
+            BOMItem("Fluidics", "Pump", "24V DC pump", 1, 20.0, 6.0),
+            BOMItem("Power", "Brick", "24V external brick", 1, 20.0, 6.0),
+            BOMItem("Frame", "Plate", "Aluminum plate", 1, 15.0, 5.0),
+        ]
+        ct_issues, _ = evaluate_control_and_failsafes(p_ct)
+        ct_checks = {i["check"] for i in ct_issues}
+        self.assertIn("control_failsafe_state_missing", ct_checks)
+        self.assertIn("thermal_runaway_sensor_missing", ct_checks)
+
+        # Law 19: Electrical Isolation & EMC (internal 120VAC PSU without fuse/earth + noisy pump with analog TDS)
+        p_iso = make_synthetic_complete_project()
+        p_iso.enclosure.notes = "Open aluminum plate"
+        p_iso.fmea_items = []
+        p_iso.bom = [
+            BOMItem("Power", "Internal AC Supply", "120VAC LRS-150-24 open-frame power supply", 1, 24.0, 9.0),
+            BOMItem("Fluidics", "Booster Pump", "24V DC 3.0A diaphragm pump", 1, 28.0, 10.0),
+            BOMItem("Sensors", "Analog TDS Probe", "Raw analog conductivity probe", 1, 10.0, 3.0),
+            BOMItem("Electronics", "Controller", "Bare MCU board", 1, 12.0, 4.0),
+            BOMItem("Frame", "Baseplate", "Aluminum plate", 1, 15.0, 5.0),
+        ]
+        iso_issues, iso_m = evaluate_isolation_and_emc(p_iso, {"estimated_bus_current_a": 3.5})
+        iso_checks = {i["check"] for i in iso_issues}
+        self.assertEqual(iso_m["mains_architecture"], "internal_mains_ac")
+        self.assertIn("mains_overcurrent_protection_missing", iso_checks)
+        self.assertIn("mains_isolation_grounding_missing", iso_checks)
+        self.assertIn("emc_sensor_supply_decoupling_missing", iso_checks)
 
 
 if __name__ == "__main__":

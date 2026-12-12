@@ -3377,19 +3377,36 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     const fl = ue ? (ue.fluid_and_pressure || {}) : {};
     const vb = ue ? (ue.vibration_and_resonance || {}) : {};
     const ms = ue ? (ue.material_and_safety || {}) : {};
+    const ac = ue ? (ue.acoustics || {}) : {};
+    const er = ue ? (ue.ergonomics_and_safety || {}) : {};
+    const rl = ue ? (ue.reliability_and_aging || {}) : {};
+    const ct = ue ? (ue.control_and_failsafes || {}) : {};
+    const iso = ue ? (ue.isolation_and_emc || {}) : {};
+    const mainsLabel = iso.mains_architecture === "external_low_voltage_brick"
+      ? "External low-voltage brick"
+      : iso.mains_architecture === "battery_powered"
+      ? "Battery powered"
+      : iso.mains_architecture === "internal_mains_ac"
+      ? (iso.mains_protection_present ? "Protected internal mains" : "Unprotected internal mains")
+      : "Low-voltage supply";
     const uniMetricsHtml = ue ? `
-      <div class="col-label" style="margin-top:14px;">Universal Physics, Math &amp; Geometry Laws (${ue.laws_evaluated || 13} enforced)</div>
+      <div class="col-label" style="margin-top:14px;">Universal Physics, Math, Geometry &amp; Science Laws (${ue.laws_evaluated || 19} enforced)</div>
       <div class="trust-row" style="margin-top:6px;">
         ${et.estimated_bus_current_a > 0 ? `<span class="pill">Ohm's law: ${et.estimated_bus_current_a} A · min wire ${esc(et.recommended_min_wire_gauge || "")}</span>` : ""}
         ${tr.voltage_drop_pct > 0 ? `<span class="pill ${tr.voltage_drop_pct > 3 ? "pill-amber" : "pill-green"}">Wire voltage drop: ${tr.voltage_drop_pct}% (${tr.two_way_voltage_drop_v} V)</span>` : ""}
         ${et.estimated_temp_rise_c > 0 ? `<span class="pill ${et.estimated_temp_rise_c > 28 ? "pill-amber" : "pill-green"}">Thermal rise: +${et.estimated_temp_rise_c} °C</span>` : ""}
+        ${rl.arrhenius_life_multiplier != null ? `<span class="pill ${rl.arrhenius_life_multiplier < 0.15 ? "pill-amber" : "pill-green"}">Thermal aging life: ${rl.arrhenius_life_multiplier}× baseline</span>` : ""}
         ${pc.primitives_checked > 0 ? `<span class="pill ${pc.collision_count > 0 ? "pill-red" : "pill-green"}">3D collisions: ${pc.collision_count} (${pc.primitives_checked} solids)</span>` : ""}
-        ${ss.checked ? `<span class="pill ${ss.min_tipping_angle_deg < 15 ? "pill-amber" : "pill-green"}">Tipping margin: ${ss.min_tipping_angle_deg}° (CG height ${ss.cg_height_above_floor_mm} mm)</span>` : ""}
-        ${sm.plate_thickness_mm > 0 ? `<span class="pill ${sm.bending_safety_factor < 2 ? "pill-red" : "pill-green"}">Base sag: ${sm.deflection_mm} mm (SF ${sm.bending_safety_factor}×)</span>` : ""}
+        ${ss.checked ? `<span class="pill ${ss.min_tipping_angle_deg < 15 ? "pill-amber" : "pill-green"}">Tipping margin: ${ss.min_tipping_angle_deg}° (balance height ${ss.cg_height_above_floor_mm} mm)</span>` : ""}
+        ${sm.plate_thickness_mm > 0 ? `<span class="pill ${sm.bending_safety_factor < 2 ? "pill-red" : "pill-green"}">Base sag: ${sm.deflection_mm} mm (${sm.bending_safety_factor}× margin)</span>` : ""}
         ${fl.tube_velocity_m_s > 0 ? `<span class="pill ${fl.tube_velocity_m_s > 3 ? "pill-amber" : "pill-green"}">Tube flow velocity: ${fl.tube_velocity_m_s} m/s</span>` : ""}
+        ${ac.combined_dba != null ? `<span class="pill ${ac.combined_dba > 65 ? "pill-amber" : "pill-green"}">Combined sound: ${ac.combined_dba} dBA</span>` : ""}
+        ${er.max_removable_lift_kg != null ? `<span class="pill ${er.max_removable_lift_kg > 4.5 ? "pill-amber" : "pill-green"}">Filled tank lift: ${er.max_removable_lift_kg} kg</span>` : ""}
         ${tr.estimated_runtime_min != null ? `<span class="pill">Battery runtime: ~${tr.estimated_runtime_min} min (${tr.battery_c_rate || "—"}C)</span>` : ""}
-        ${vb.isolation_ratio != null ? `<span class="pill">Vibration ratio: ${vb.isolation_ratio}× f_n</span>` : ""}
+        ${vb.isolation_ratio != null ? `<span class="pill">Vibration isolation: ${vb.isolation_ratio}×</span>` : ""}
         ${ms.min_wet_dry_horizontal_mm != null ? `<span class="pill ${ms.min_wet_dry_horizontal_mm < 5 ? "pill-amber" : "pill-green"}">Wet/dry gap: ${ms.min_wet_dry_horizontal_mm} mm</span>` : ""}
+        ${ct.has_controller && ct.has_active_actuator ? `<span class="pill ${ct.failsafe_state_present ? "pill-green" : "pill-amber"}">Fail-safe cutoff: ${ct.failsafe_state_present ? "Present" : "Missing"}</span>` : ""}
+        ${iso.mains_architecture ? `<span class="pill ${iso.internal_mains_detected && !iso.mains_protection_present ? "pill-amber" : "pill-green"}">Power isolation: ${esc(mainsLabel)}</span>` : ""}
         ${pt.internal_volume_liters > 0 ? `<span class="pill">Internal volume: ${pt.internal_volume_liters} L</span>` : ""}
         ${(ue.interface_contracts || []).length ? `<span class="pill">Interface contracts: ${ue.interface_contracts.length}</span>` : ""}
         ${(pt.tolerance_chains || []).length ? `<span class="pill">Tolerance stack-ups: ${pt.tolerance_chains.length}</span>` : ""}
