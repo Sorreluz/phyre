@@ -1,11 +1,19 @@
 """Universal Engineering, Math & Physics Kernel for PhyRE.
 
 Applies domain-independent conservation laws and systems-engineering checks to any physical product:
-1. Conservation of Energy, Ohm's Law, Ampacity & Steady-State Thermal Equilibrium (Newton's Law of Cooling)
-2. Classical Rotational Mechanics (P = tau * omega conservation)
-3. Conservation of Space (3D packing density) & 1D Tolerance Stack-Up (Worst-Case and Root-Sum-Square)
-4. Universal Typed Interface Control Document (ICD) Graph Solver (mating & safety-factor margins)
-5. Failure Mode & Effects Analysis (FMEA Risk Priority Number) & Design for Manufacturing/Assembly (DFMA)
+ 1. Conservation of Energy, Ohm's Law, Ampacity & Steady-State Thermal Equilibrium (Newton's Law of Cooling)
+ 2. Classical Rotational Mechanics (P = tau * omega conservation)
+ 3. Conservation of Space (3D packing density) & 1D Tolerance Stack-Up (Worst-Case and Root-Sum-Square)
+ 4. 3D Rigid-Body Non-Interpenetration (Pairwise Solid Collision Detection)
+ 5. Typed Interface Control Document (ICD) Graph Solver (mating & safety-factor margins)
+ 6. Failure Mode & Effects Analysis (FMEA Risk Priority Number) & Design for Manufacturing/Assembly (DFMA)
+ 7. Static Equilibrium, Center of Gravity & Tipping Stability (theta_tip >= 15 deg)
+ 8. Solid Mechanics: Plate Bending Stress, Deflection (delta <= L/200) & Shaft Torsional Shear (von Mises)
+ 9. Fluid & Airflow Mechanics: Pressure-Curve Margin, Hydrostatic Head, Velocity Choking & Hoop Burst Stress
+10. Electrical Transients: Two-Way Wire Voltage Drop, Inductive Flyback, Stall/Inrush Current & Battery C-Rate
+11. Dynamics & Vibration Isolation (f_drive / f_n > sqrt(2) resonance avoidance)
+12. Assembly Geometry: Minimum Tube/Cable Bend Radius, Wall Thickness & Fastener Edge Margin
+13. Material Science & Safety: Galvanic Corrosion, Polymer Heat Deflection & Wet-to-Dry Electrical Clearance
 """
 
 from __future__ import annotations
@@ -26,6 +34,47 @@ _TORQUE_NCM_RE = re.compile(r"\b(\d{1,4}(?:\.\d+)?)\s*N[\s·\-]*cm\b", re.IGNORE
 _METRIC_FASTENER_RE = re.compile(r"\b(M[2-8])\b")
 _MM_NUM_RE = re.compile(r"\b(\d{1,3}(?:\.\d+)?)\s*mm\b", re.IGNORECASE)
 _FRAC_IN_RE = re.compile(r"\b(1/8|1/4|3/8|1/2|5/16)\s*(?:-?\s*in(?:ch)?|\")", re.IGNORECASE)
+_PA_RE = re.compile(r"\b(\d{2,5}(?:,\d{3})*(?:\.\d+)?)\s*Pa\b", re.IGNORECASE)
+_KPA_RE = re.compile(r"\b(\d{1,3}(?:\.\d+)?)\s*kPa\b", re.IGNORECASE)
+_PSI_RE = re.compile(r"\b(\d{1,4}(?:\.\d+)?)\s*PSI\b", re.IGNORECASE)
+_MAH_RE = re.compile(r"\b(\d{3,6})\s*mAh\b", re.IGNORECASE)
+_WH_RE = re.compile(r"\b(\d{1,4}(?:\.\d+)?)\s*Wh\b", re.IGNORECASE)
+_LPM_RE = re.compile(r"\b(\d{1,3}(?:\.\d+)?)\s*L/min\b", re.IGNORECASE)
+_GPD_RE = re.compile(r"\b(\d{2,4})\s*GPD\b", re.IGNORECASE)
+_AWG_RE = re.compile(r"\b(10|12|14|16|18|20|22|24|26)\s*AWG\b", re.IGNORECASE)
+_STALL_AMP_RE = re.compile(r"(?:stall|inrush|peak)\s*(?:current)?\s*[:=]?\s*~?(\d{1,3}(?:\.\d+)?)\s*A\b", re.IGNORECASE)
+_SHAFT_DIA_RE = re.compile(r"\b(\d{1,2}(?:\.\d+)?)\s*mm\s*(?:d-?shaft|shaft|spindle|od\s*shaft)\b", re.IGNORECASE)
+
+# Copper wire gauge -> conductor cross-sectional area (mm^2)
+_AWG_AREA_MM2: dict[int, float] = {
+    10: 5.26,
+    12: 3.31,
+    14: 2.08,
+    16: 1.31,
+    18: 0.823,
+    20: 0.518,
+    22: 0.326,
+    24: 0.205,
+    26: 0.129,
+}
+
+# Universal reference engineering material properties:
+# E_gpa (Young's modulus), yield_mpa, density_kg_m3, max_temp_c (continuous), galvanic_v (seawater SCE approx)
+MATERIAL_MECHANICAL_PROPS: dict[str, dict[str, float]] = {
+    "aluminum": {"E_gpa": 69.0, "yield_mpa": 145.0, "density_kg_m3": 2700.0, "max_temp_c": 150.0, "galvanic_v": -0.90},
+    "stainless": {"E_gpa": 193.0, "yield_mpa": 205.0, "density_kg_m3": 8000.0, "max_temp_c": 400.0, "galvanic_v": -0.08},
+    "steel": {"E_gpa": 200.0, "yield_mpa": 250.0, "density_kg_m3": 7850.0, "max_temp_c": 300.0, "galvanic_v": -0.65},
+    "brass": {"E_gpa": 100.0, "yield_mpa": 140.0, "density_kg_m3": 8500.0, "max_temp_c": 200.0, "galvanic_v": -0.35},
+    "copper": {"E_gpa": 117.0, "yield_mpa": 70.0, "density_kg_m3": 8960.0, "max_temp_c": 200.0, "galvanic_v": -0.32},
+    "polycarbonate": {"E_gpa": 2.3, "yield_mpa": 60.0, "density_kg_m3": 1200.0, "max_temp_c": 115.0, "galvanic_v": 0.0},
+    "polypropylene": {"E_gpa": 1.5, "yield_mpa": 32.0, "density_kg_m3": 910.0, "max_temp_c": 100.0, "galvanic_v": 0.0},
+    "abs": {"E_gpa": 2.2, "yield_mpa": 40.0, "density_kg_m3": 1050.0, "max_temp_c": 85.0, "galvanic_v": 0.0},
+    "hdpe": {"E_gpa": 1.0, "yield_mpa": 26.0, "density_kg_m3": 950.0, "max_temp_c": 80.0, "galvanic_v": 0.0},
+    "acrylic": {"E_gpa": 3.1, "yield_mpa": 65.0, "density_kg_m3": 1180.0, "max_temp_c": 75.0, "galvanic_v": 0.0},
+    "petg": {"E_gpa": 2.1, "yield_mpa": 50.0, "density_kg_m3": 1270.0, "max_temp_c": 70.0, "galvanic_v": 0.0},
+    "pla": {"E_gpa": 3.2, "yield_mpa": 50.0, "density_kg_m3": 1240.0, "max_temp_c": 52.0, "galvanic_v": 0.0},
+    "plywood": {"E_gpa": 8.5, "yield_mpa": 30.0, "density_kg_m3": 600.0, "max_temp_c": 85.0, "galvanic_v": 0.0},
+}
 
 
 def recommend_copper_wire_awg(current_amps: float) -> str:
@@ -644,23 +693,840 @@ def evaluate_primitive_collisions(
     }
 
 
+def _estimate_primitive_mass_kg(prim: Any) -> float:
+    """Estimate realistic component mass (kg) from primitive volume and component type."""
+    shape = str(getattr(prim, "shape", "box") or "box").lower()
+    sx = max(1.0, float(getattr(prim, "sx_mm", 20.0) or 20.0))
+    sy = max(1.0, float(getattr(prim, "sy_mm", 20.0) or 20.0))
+    sz = max(1.0, float(getattr(prim, "sz_mm", 20.0) or 20.0))
+    vol_m3 = (math.pi * ((sx / 2.0) ** 2) * sy if shape == "cylinder" else sx * sy * sz) / 1e9
+    lbl = str(getattr(prim, "label", "")).lower()
+    if any(k in lbl for k in ("motor", "pump", "spindle", "burr", "psu", "brick", "supply", "transformer")):
+        eff_density = 2400.0
+    elif any(k in lbl for k in ("pitcher", "carafe", "tank", "reservoir", "water", "filter", "membrane", "cartridge")):
+        eff_density = 950.0
+    elif any(k in lbl for k in ("aluminum", "steel", "metal", "rail", "plinth", "baseplate", "base")):
+        eff_density = 1200.0
+    elif any(k in lbl for k in ("esp32", "controller", "pcba", "buck", "mosfet", "driver", "switch", "board")):
+        eff_density = 650.0
+    else:
+        eff_density = 550.0
+    return max(0.02, vol_m3 * eff_density)
+
+
+def evaluate_static_stability(project: PhysicalProject) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 7: Static Equilibrium, 3D Center of Gravity & Countertop Tipping Stability."""
+    prims = getattr(project, "geometry_primitives", None) or []
+    issues: list[dict[str, Any]] = []
+    if len(prims) < 2:
+        return issues, {"checked": False}
+
+    aabbs = [primitive_aabb(p) for p in prims]
+    floor_y = min(b[2] for b in aabbs)
+
+    # Support polygon comes from base/plinth/feet primitives touching near the floor (or enclosure base)
+    base_boxes = [b for b in aabbs if b[2] <= floor_y + 15.0]
+    if base_boxes:
+        sup_x0 = min(b[0] for b in base_boxes)
+        sup_x1 = max(b[1] for b in base_boxes)
+        sup_z0 = min(b[4] for b in base_boxes)
+        sup_z1 = max(b[5] for b in base_boxes)
+    else:
+        enc = project.enclosure
+        sup_x0, sup_x1 = -enc.width_mm / 2.0, enc.width_mm / 2.0
+        sup_z0, sup_z1 = -enc.depth_mm / 2.0, enc.depth_mm / 2.0
+
+    total_m = 0.0
+    mx = my = mz = 0.0
+    for p in prims:
+        m = _estimate_primitive_mass_kg(p)
+        total_m += m
+        mx += m * float(getattr(p, "x_mm", 0.0) or 0.0)
+        my += m * float(getattr(p, "y_mm", 0.0) or 0.0)
+        mz += m * float(getattr(p, "z_mm", 0.0) or 0.0)
+
+    cg_x = mx / total_m
+    cg_y = my / total_m
+    cg_z = mz / total_m
+    cg_h = max(1.0, cg_y - floor_y)
+
+    margin_x = min(cg_x - sup_x0, sup_x1 - cg_x)
+    margin_z = min(cg_z - sup_z0, sup_z1 - cg_z)
+    min_edge_mm = min(margin_x, margin_z)
+    tip_angle_deg = math.degrees(math.atan2(min_edge_mm, cg_h))
+
+    if min_edge_mm <= 0.0:
+        issues.append(
+            {
+                "check": "static_tipping_instability",
+                "severity": "ERROR",
+                "component": "Center of Gravity",
+                "message": (
+                    f"Estimated center of gravity ({cg_x:.1f}, {cg_z:.1f} mm) falls outside the support footprint "
+                    f"(margin {min_edge_mm:.1f} mm). The machine will tip over on its own; widen the base or relocate heavy parts."
+                ),
+            }
+        )
+    elif tip_angle_deg < 10.0:
+        issues.append(
+            {
+                "check": "static_tipping_instability",
+                "severity": "ERROR",
+                "component": "Center of Gravity",
+                "message": (
+                    f"Minimum tipping angle is {tip_angle_deg:.1f} deg (center of gravity height {cg_h:.0f} mm, "
+                    f"nearest edge margin {min_edge_mm:.1f} mm) — below 10 deg safety floor. Lower heavy parts or widen footprint."
+                ),
+            }
+        )
+    elif tip_angle_deg < 15.0:
+        issues.append(
+            {
+                "check": "static_tipping_margin",
+                "severity": "WARNING",
+                "component": "Center of Gravity",
+                "message": (
+                    f"Minimum tipping angle is {tip_angle_deg:.1f} deg (below standard 15 deg countertop stability guideline). "
+                    "Add base weight or move tall/filled components inward."
+                ),
+            }
+        )
+
+    return issues, {
+        "checked": True,
+        "estimated_mass_kg": round(total_m, 2),
+        "cg_mm": [round(cg_x, 1), round(cg_y, 1), round(cg_z, 1)],
+        "cg_height_above_floor_mm": round(cg_h, 1),
+        "min_support_edge_margin_mm": round(min_edge_mm, 1),
+        "min_tipping_angle_deg": round(tip_angle_deg, 1),
+    }
+
+
+def _detect_structural_material(project: PhysicalProject) -> tuple[str | None, dict[str, float]]:
+    blob = f"{project.enclosure.notes} " + " ".join(
+        f"{b.item} {b.specification}"
+        for b in project.bom
+        if any(k in f"{b.item} {b.subsystem}".lower() for k in ("chassis", "frame", "base", "plate", "enclosure", "housing", "hardware", "mechanical"))
+    )
+    low = blob.lower()
+    for key in ("stainless", "aluminum", "steel", "plywood", "polycarbonate", "acrylic", "abs", "petg", "hdpe", "polypropylene", "pla"):
+        if key in low:
+            return key, MATERIAL_MECHANICAL_PROPS[key]
+    return None, MATERIAL_MECHANICAL_PROPS["aluminum"]
+
+
+def evaluate_structural_mechanics(project: PhysicalProject) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 8: Solid Mechanics — Plate Bending Stress, Mid-Span Deflection (L/200) & Shaft Torsional Shear."""
+    issues: list[dict[str, Any]] = []
+    enc = project.enclosure
+    mat_name, props = _detect_structural_material(project)
+
+    # Determine load-bearing baseplate thickness from base primitive (if present) or enclosure.wall_mm
+    prims = getattr(project, "geometry_primitives", None) or []
+    base_prim = next(
+        (p for p in prims if any(k in str(getattr(p, "label", "")).lower() for k in ("baseplate", "base plinth", "base plate", "deck"))),
+        None,
+    )
+    is_open_plank = base_prim is not None or getattr(project, "hardware_revision", "") == "rev1_bench_rig"
+    plate_t_mm = float(getattr(base_prim, "sy_mm", 0.0) or 0.0) if base_prim else float(enc.wall_mm or 2.0)
+    plate_t_mm = max(0.5, plate_t_mm)
+    span_mm = max(50.0, min(float(enc.width_mm or 250.0), float(enc.depth_mm or 200.0)))
+    width_mm = max(50.0, max(float(enc.width_mm or 250.0), float(enc.depth_mm or 200.0)))
+
+    total_mass_kg = sum(max(0.0, m.mass_kg) for m in project.raw_materials)
+    if total_mass_kg <= 0.0:
+        total_mass_kg = sum(_estimate_primitive_mass_kg(p) for p in prims) or 2.5
+    load_n = total_mass_kg * 9.81
+
+    # Use Timoshenko 4-edge supported box-plate mechanics for enclosed housings,
+    # and 2-edge simply-supported beam/plank mechanics for open flat Rev 1 baseplates.
+    e_mpa = props["E_gpa"] * 1000.0
+    yield_mpa = props["yield_mpa"]
+    design_f = load_n * 2.0
+    if is_open_plank:
+        bending_stress_mpa = (3.0 * design_f * span_mm) / (2.0 * width_mm * (plate_t_mm**2))
+        deflection_mm = (design_f * (span_mm**3)) / (4.0 * e_mpa * width_mm * (plate_t_mm**3))
+    else:
+        bending_stress_mpa = (0.75 * design_f) / (plate_t_mm**2)
+        deflection_mm = (0.0116 * design_f * (span_mm**2)) / (e_mpa * (plate_t_mm**3))
+
+    max_deflection_mm = span_mm / 200.0
+    stress_sf = round(yield_mpa / bending_stress_mpa, 1) if bending_stress_mpa > 1e-6 else 999.0
+
+    # Only raise plate yield/deflection flags when structural material or base primitive is explicitly defined
+    if mat_name is not None or base_prim is not None:
+        eff_mat = mat_name or "hdpe"
+        if stress_sf < 2.0:
+            issues.append(
+                {
+                    "check": "structural_plate_yield",
+                    "severity": "ERROR",
+                    "component": f"Load-Bearing Base ({eff_mat})",
+                    "message": (
+                        f"Baseplate ({plate_t_mm:.1f} mm {eff_mat}, span {span_mm:.0f} mm) bending stress "
+                        f"{bending_stress_mpa:.1f} MPa leaves safety factor {stress_sf:.1f} (< 2.0) under {total_mass_kg:.1f} kg load. "
+                        "Increase plate thickness, add stiffening ribs/rails, or switch to a stiffer material."
+                    ),
+                }
+            )
+        if deflection_mm > max_deflection_mm:
+            issues.append(
+                {
+                    "check": "structural_plate_deflection",
+                    "severity": "WARNING",
+                    "component": f"Load-Bearing Base ({eff_mat})",
+                    "message": (
+                        f"Estimated baseplate mid-span sag ({deflection_mm:.2f} mm) exceeds L/200 stiffness limit "
+                        f"({max_deflection_mm:.2f} mm) for {plate_t_mm:.1f} mm {eff_mat}. Add support feet or thicken baseplate."
+                    ),
+                }
+            )
+
+    # Shaft torsional shear check (tau = 16*T / (pi * d^3)) when motor torque and shaft diameter are present
+    shaft_checks: list[dict[str, Any]] = []
+    for item in project.bom:
+        text = f"{item.item} {item.specification}"
+        nm = _TORQUE_NM_RE.search(text)
+        ncm = _TORQUE_NCM_RE.search(text)
+        dia_m = _SHAFT_DIA_RE.search(text)
+        if not (nm or ncm) or not dia_m:
+            continue
+        torque_nm = float(nm.group(1)) if nm else float(ncm.group(1)) / 100.0
+        d_mm = float(dia_m.group(1))
+        if d_mm <= 0.0:
+            continue
+        # Convert N*m -> N*mm (*1000) so stress is directly in MPa (N/mm^2)
+        tau_mpa = (16.0 * (torque_nm * 1000.0)) / (math.pi * (d_mm**3))
+        # Steel shaft allowable shear (von Mises 0.577 * 250 MPa = 144 MPa; SF >= 2.5 -> 57 MPa)
+        allow_shear_mpa = 0.577 * 250.0
+        sf_shaft = round(allow_shear_mpa / tau_mpa, 1) if tau_mpa > 1e-6 else 999.0
+        shaft_checks.append(
+            {
+                "component": item.item,
+                "shaft_diameter_mm": d_mm,
+                "torque_nm": round(torque_nm, 3),
+                "shear_stress_mpa": round(tau_mpa, 2),
+                "safety_factor": sf_shaft,
+            }
+        )
+        if sf_shaft < 2.0:
+            issues.append(
+                {
+                    "check": "shaft_torsional_yield",
+                    "severity": "ERROR",
+                    "component": item.item,
+                    "message": (
+                        f"Drive shaft ({d_mm:g} mm) torsional shear stress {tau_mpa:.1f} MPa under {torque_nm:g} N-m "
+                        f"leaves safety factor {sf_shaft:.1f} (< 2.0). Increase shaft diameter or use hardened alloy steel."
+                    ),
+                }
+            )
+
+    return issues, {
+        "base_material": mat_name,
+        "plate_thickness_mm": round(plate_t_mm, 1),
+        "estimated_load_kg": round(total_mass_kg, 2),
+        "bending_stress_mpa": round(bending_stress_mpa, 2),
+        "bending_safety_factor": stress_sf,
+        "deflection_mm": round(deflection_mm, 3),
+        "deflection_limit_mm": round(max_deflection_mm, 2),
+        "shaft_torsion_checks": shaft_checks,
+    }
+
+
+def evaluate_fluid_and_pressure(project: PhysicalProject) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 9: Fluid/Airflow Pressure-Curve Margin, Hydrostatic Head, Velocity Choking & Burst Safety."""
+    issues: list[dict[str, Any]] = []
+    enc = project.enclosure
+    hydrostatic_head_kpa = round((1000.0 * 9.81 * (float(enc.height_mm or 0.0) / 1000.0)) / 1000.0, 2)
+
+    # 1. Supply static pressure vs. required/target pressure (air blowers / vacuum / water pumps)
+    supply_pa = 0.0
+    supply_name = ""
+    for item in project.bom:
+        txt = f"{item.item} {item.specification}"
+        if any(k in txt.lower() for k in ("blower", "fan", "vacuum", "impeller")):
+            for m in _PA_RE.finditer(txt):
+                val = float(m.group(1).replace(",", ""))
+                if val > supply_pa:
+                    supply_pa = val
+                    supply_name = item.item
+            for m in _KPA_RE.finditer(txt):
+                val = float(m.group(1)) * 1000.0
+                if val > supply_pa:
+                    supply_pa = val
+                    supply_name = item.item
+
+    target_pa = 0.0
+    for lim in project.physics_limits:
+        if any(k in lim.lower() for k in ("target", "required", "minimum", "suction", "static pressure", "pressure drop")):
+            for m in _PA_RE.finditer(lim):
+                target_pa = max(target_pa, float(m.group(1).replace(",", "")))
+            for m in _KPA_RE.finditer(lim):
+                target_pa = max(target_pa, float(m.group(1)) * 1000.0)
+
+    if supply_pa > 0.0 and target_pa > 0.0 and supply_pa < target_pa * 0.85:
+        issues.append(
+            {
+                "check": "fluid_pressure_deficit",
+                "severity": "WARNING",
+                "component": supply_name or "Blower / Pump",
+                "message": (
+                    f"Selected air/fluid mover max static pressure ({supply_pa:.0f} Pa) is below system target "
+                    f"({target_pa:.0f} Pa). Expect reduced flow under real filter or nozzle resistance."
+                ),
+            }
+        )
+
+    # 2. Tube fluid velocity choking check (Darcy-Weisbach sanity: keep liquid velocity <= 3.0 m/s)
+    # Read operating flow rate from pumps/membranes (skip passive sensor upper-range specs like "0.3-6.0 L/min")
+    flow_lpm = 0.0
+    for item in project.bom:
+        txt = f"{item.item} {item.specification}"
+        low = txt.lower()
+        if any(k in low for k in ("sensor", "meter", "probe", "switch")) and "pump" not in low:
+            continue
+        m_lpm = _LPM_RE.search(txt)
+        if m_lpm:
+            flow_lpm = max(flow_lpm, float(m_lpm.group(1)))
+        m_gpd = _GPD_RE.search(txt)
+        if m_gpd:
+            flow_lpm = max(flow_lpm, (float(m_gpd.group(1)) * 3.785) / 1440.0)
+
+    tube_id_mm = 0.0
+    for item in project.bom:
+        txt = f"{item.item} {item.specification}".lower()
+        if any(k in txt for k in ("tubing", "tube", "hose")):
+            if "1/4" in txt:
+                tube_id_mm = 4.3  # Standard 1/4-in OD LLDPE tubing inner bore ~4.3 mm
+            elif "3/8" in txt:
+                tube_id_mm = 6.35
+            elif "1/2" in txt:
+                tube_id_mm = 9.5
+            else:
+                m_id = re.search(r"(\d{1,2}(?:\.\d+)?)\s*mm\s*id\b", txt)
+                if m_id:
+                    tube_id_mm = float(m_id.group(1))
+
+    velocity_m_s = 0.0
+    if flow_lpm > 0.0 and tube_id_mm > 0.0:
+        q_m3_s = flow_lpm / 60_000.0
+        area_m2 = math.pi * ((tube_id_mm / 2000.0) ** 2)
+        velocity_m_s = round(q_m3_s / area_m2, 3)
+        if velocity_m_s > 3.0:
+            issues.append(
+                {
+                    "check": "fluid_tube_velocity_choking",
+                    "severity": "WARNING",
+                    "component": "Fluid Tubing",
+                    "message": (
+                        f"Computed liquid velocity ({velocity_m_s:.2f} m/s in {tube_id_mm:.1f} mm bore tube at "
+                        f"{flow_lpm:.2f} L/min) exceeds 3.0 m/s threshold; upsize tubing to prevent pressure drop and water hammer."
+                    ),
+                }
+            )
+
+    # 3. Tubing / vessel burst margin check when operating PSI is specified
+    op_psi = 0.0
+    rated_psi = 0.0
+    for item in project.bom:
+        txt = f"{item.item} {item.specification}"
+        low = txt.lower()
+        for m in _PSI_RE.finditer(txt):
+            val = float(m.group(1))
+            if any(k in low for k in ("pump", "booster", "nominal", "operating")):
+                op_psi = max(op_psi, val)
+            if any(k in low for k in ("tubing", "tube", "rated", "max", "burst")):
+                rated_psi = max(rated_psi, val)
+    for ic in project.interface_contracts:
+        if ic.domain == "fluid_pneumatic" and ic.unit.upper() == "PSI":
+            op_psi = max(op_psi, ic.operating_value)
+            rated_psi = max(rated_psi, ic.max_rating)
+
+    burst_sf = round(rated_psi / op_psi, 2) if (op_psi > 0 and rated_psi > 0) else None
+    if burst_sf is not None and burst_sf < 1.35:
+        issues.append(
+            {
+                "check": "fluid_pressure_burst_margin",
+                "severity": "ERROR" if burst_sf < 1.0 else "WARNING",
+                "component": "Pressurized Tubing / Vessel",
+                "message": (
+                    f"Fluid pressure rating ({rated_psi:.0f} PSI) vs. operating pressure ({op_psi:.0f} PSI) "
+                    f"gives margin {burst_sf:.2f} (< 1.35 minimum burst safety factor)."
+                ),
+            }
+        )
+
+    return issues, {
+        "hydrostatic_head_kpa": hydrostatic_head_kpa,
+        "supply_static_pressure_pa": supply_pa,
+        "target_static_pressure_pa": target_pa,
+        "tube_velocity_m_s": velocity_m_s,
+        "pressure_burst_safety_factor": burst_sf,
+    }
+
+
+def evaluate_electrical_transients(
+    project: PhysicalProject,
+    elec_metrics: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 10: Two-Way Wire Voltage Drop, Inductive Flyback Protection, Peak Inrush & Battery Sizing."""
+    issues: list[dict[str, Any]] = []
+    bus_v = float(elec_metrics.get("bus_voltage_v") or 0.0)
+    bus_a = float(elec_metrics.get("estimated_bus_current_a") or 0.0)
+    psu_a = float(elec_metrics.get("psu_rated_amps") or 0.0)
+    rec_awg_str = str(elec_metrics.get("recommended_wire_gauge") or "20 AWG")
+
+    # 1. Two-way copper wire voltage drop: dV = 2 * L * I * rho / A (rho_Cu = 0.01724 ohm*mm^2/m)
+    enc = project.enclosure
+    harness_len_m = max(0.35, 1.5 * ((float(enc.width_mm or 250.0) + float(enc.depth_mm or 200.0)) / 1000.0))
+    chosen_awg = int(re.search(r"\d+", rec_awg_str).group(0)) if re.search(r"\d+", rec_awg_str) else 20
+    # Respect explicit wire gauge in BOM if specified (pick thinnest / highest AWG number)
+    for item in project.bom:
+        for m in _AWG_RE.finditer(f"{item.item} {item.specification}"):
+            chosen_awg = max(chosen_awg, int(m.group(1)))
+    area_mm2 = _AWG_AREA_MM2.get(chosen_awg, 0.518)
+    v_drop = round((2.0 * harness_len_m * bus_a * 0.01724) / area_mm2, 3) if bus_a > 0 else 0.0
+    v_drop_pct = round((v_drop / bus_v) * 100.0, 2) if bus_v > 0 else 0.0
+
+    if bus_v > 0 and v_drop_pct > 8.0:
+        issues.append(
+            {
+                "check": "wire_voltage_drop_excessive",
+                "severity": "ERROR",
+                "component": f"Main Power Harness ({chosen_awg} AWG)",
+                "message": (
+                    f"Two-way wire voltage drop ({v_drop:.2f} V = {v_drop_pct:.1f}% of {bus_v:g} V bus over "
+                    f"{harness_len_m:.2f} m of {chosen_awg} AWG copper) exceeds 8% limit; upsize copper gauge."
+                ),
+            }
+        )
+    elif bus_v > 0 and v_drop_pct > 3.0:
+        issues.append(
+            {
+                "check": "wire_voltage_drop_warning",
+                "severity": "WARNING",
+                "component": f"Main Power Harness ({chosen_awg} AWG)",
+                "message": (
+                    f"Two-way wire voltage drop ({v_drop:.2f} V = {v_drop_pct:.1f}% of {bus_v:g} V bus) "
+                    "exceeds 3% design target; use thicker copper wire or shorter runs."
+                ),
+            }
+        )
+
+    # 2. Peak stall/inrush current check against supply rating
+    peak_inrush_a = 0.0
+    peak_part = ""
+    for item in project.bom:
+        m = _STALL_AMP_RE.search(f"{item.item} {item.specification}")
+        if m:
+            val = float(m.group(1))
+            if val > peak_inrush_a:
+                peak_inrush_a = val
+                peak_part = item.item
+    if peak_inrush_a > 0 and psu_a > 0 and peak_inrush_a > psu_a * 1.15:
+        issues.append(
+            {
+                "check": "electrical_inrush_brownout",
+                "severity": "ERROR",
+                "component": peak_part,
+                "message": (
+                    f"Peak startup/stall current ({peak_inrush_a:.1f} A on '{peak_part}') exceeds power supply "
+                    f"rating ({psu_a:.1f} A). Add soft-start current limiting, a higher-current supply, or bulk capacitance."
+                ),
+            }
+        )
+
+    # 3. Inductive flyback protection check (motors, solenoids, pumps, relays switched by electronics)
+    all_bom_low = " ".join(f"{b.item} {b.specification}" for b in project.bom).lower()
+    has_inductive = any(k in all_bom_low for k in ("solenoid", "diaphragm pump", "booster pump", "brushed", "gearmotor", "dc motor", "relay coil"))
+    has_controller_or_switch = any(k in all_bom_low for k in ("esp32", "stm32", "rp2040", "mcu", "microcontroller", "arduino", "controller", "relay", "transistor"))
+    has_flyback_or_driver = any(
+        k in all_bom_low
+        for k in ("flyback", "freewheel", "diode", "1n4007", "snubber", "mosfet", "h-bridge", "motor driver", "drv88", "tb9051", "g2 high-power", "driver board", "pcba")
+    )
+    if has_inductive and has_controller_or_switch and not has_flyback_or_driver:
+        issues.append(
+            {
+                "check": "inductive_flyback_protection",
+                "severity": "WARNING",
+                "component": "Inductive Actuators",
+                "message": (
+                    "Inductive load (motor/pump/solenoid) detected without a flyback diode or protected motor driver stage; "
+                    "switching off inductive coils without clamping generates destructive voltage spikes (V = L * dI/dt)."
+                ),
+            }
+        )
+
+    # 4. Battery energy storage, runtime & C-rate discharge check (for cordless builds)
+    batt_wh = 0.0
+    batt_ah = 0.0
+    batt_name = ""
+    for item in project.bom:
+        txt = f"{item.item} {item.specification}"
+        low = txt.lower()
+        if not any(k in low for k in ("battery", "lipo", "li-ion", "lithium", "18650", "21700", "lifepo4", "pack")):
+            continue
+        m_wh = _WH_RE.search(txt)
+        m_mah = _MAH_RE.search(txt)
+        v_m = _VOLT_RE.search(txt)
+        bv = float(v_m.group(1)) if v_m else (bus_v or 14.8)
+        if m_mah:
+            batt_ah = max(batt_ah, float(m_mah.group(1)) / 1000.0)
+        if m_wh:
+            batt_wh = max(batt_wh, float(m_wh.group(1)))
+        elif batt_ah > 0:
+            batt_wh = max(batt_wh, batt_ah * bv)
+        batt_name = item.item
+
+    runtime_min = None
+    c_rate = None
+    if batt_wh > 0 and elec_metrics.get("active_load_watts", 0) > 0:
+        avg_w = float(elec_metrics["active_load_watts"])
+        runtime_min = round((batt_wh * 0.85 / avg_w) * 60.0, 1)
+    if batt_ah > 0 and bus_a > 0:
+        c_rate = round(bus_a / batt_ah, 2)
+        if c_rate > 10.0:
+            issues.append(
+                {
+                    "check": "battery_discharge_crate",
+                    "severity": "ERROR",
+                    "component": batt_name or "Battery Pack",
+                    "message": (
+                        f"Continuous discharge rate ({c_rate:.1f}C = {bus_a:.1f} A / {batt_ah:.1f} Ah) exceeds safe "
+                        "pack limit (>10C). Parallel additional cells or use high-discharge power cells."
+                    ),
+                }
+            )
+        elif c_rate > 3.0:
+            issues.append(
+                {
+                    "check": "battery_discharge_crate",
+                    "severity": "WARNING",
+                    "component": batt_name or "Battery Pack",
+                    "message": (
+                        f"Continuous discharge rate ({c_rate:.1f}C) exceeds standard 3C lithium-ion guideline; "
+                        "verify cell datasheet continuous discharge rating and thermal protection."
+                    ),
+                }
+            )
+
+    return issues, {
+        "harness_length_m": round(harness_len_m, 2),
+        "wire_gauge_awg": chosen_awg,
+        "two_way_voltage_drop_v": v_drop,
+        "voltage_drop_pct": v_drop_pct,
+        "peak_inrush_a": peak_inrush_a,
+        "flyback_protection_present": has_flyback_or_driver if has_inductive else True,
+        "battery_wh": round(batt_wh, 1),
+        "estimated_runtime_min": runtime_min,
+        "battery_c_rate": c_rate,
+    }
+
+
+def evaluate_vibration_and_resonance(project: PhysicalProject) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 11: Vibration Isolation & Resonance Avoidance (f_drive / f_n > sqrt(2))."""
+    issues: list[dict[str, Any]] = []
+    all_low = " ".join(f"{b.item} {b.specification}" for b in project.bom).lower()
+    has_vibration_source = any(k in all_low for k in ("diaphragm", "booster pump", "compressor", "motor", "blower", "grinder", "spindle"))
+    has_reciprocating = any(k in all_low for k in ("diaphragm", "booster pump", "compressor", "piston", "vibration"))
+    has_isolation = any(
+        k in all_low or k in (project.enclosure.notes or "").lower()
+        for k in ("rubber", "silicone", "grommet", "isolation", "damping", "damp", "shock mount", "foam", "feet")
+    )
+
+    max_rpm = 0.0
+    for item in project.bom:
+        for m in _RPM_RE.finditer(f"{item.item} {item.specification}"):
+            max_rpm = max(max_rpm, float(m.group(1)))
+
+    forcing_hz = round(max_rpm / 60.0, 1) if max_rpm > 0 else (50.0 if "diaphragm" in all_low else 0.0)
+    # Typical silicone/rubber isolation mount static deflection ~1.5 mm -> f_n = (1/2pi)*sqrt(9.81 / 0.0015) ~ 12.9 Hz
+    mount_fn_hz = 12.9
+    isolation_ratio = round(forcing_hz / mount_fn_hz, 2) if (forcing_hz > 0 and has_isolation) else None
+
+    if has_reciprocating and len(project.bom) >= 6 and not has_isolation:
+        issues.append(
+            {
+                "check": "vibration_isolation_missing",
+                "severity": "WARNING",
+                "component": "Acoustic & Vibration Damping",
+                "message": (
+                    "Rotating or reciprocating actuator detected without rubber/silicone isolation mounts or feet; "
+                    "rigid mounting couples motor/pump vibration directly into the baseplate and countertop."
+                ),
+            }
+        )
+    elif isolation_ratio is not None and 0.75 <= isolation_ratio <= 1.42:
+        issues.append(
+            {
+                "check": "vibration_resonance_band",
+                "severity": "WARNING",
+                "component": "Vibration Isolation Mounts",
+                "message": (
+                    f"Actuator forcing frequency ({forcing_hz:.1f} Hz) sits inside mount resonance amplification band "
+                    f"(f_drive / f_n = {isolation_ratio:.2f}; target > 1.42). Choose softer mounts or adjust operating speed."
+                ),
+            }
+        )
+
+    return issues, {
+        "has_vibration_source": has_vibration_source,
+        "has_isolation_mounts": has_isolation,
+        "forcing_frequency_hz": forcing_hz,
+        "estimated_mount_natural_hz": mount_fn_hz if has_isolation else None,
+        "isolation_ratio": isolation_ratio,
+    }
+
+
+def evaluate_assembly_geometry(project: PhysicalProject) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 12: Assembly Geometry — Minimum Wall Thickness & Minimum Tube Bend Radius."""
+    issues: list[dict[str, Any]] = []
+    enc = project.enclosure
+    mat_name, _ = _detect_structural_material(project)
+    eff_mat = mat_name or "aluminum"
+    is_metal = eff_mat in ("aluminum", "steel", "stainless", "brass", "copper")
+    min_wall = 0.6 if is_metal else 1.2
+
+    if mat_name is not None and enc.wall_mm > 0 and enc.wall_mm < min_wall:
+        issues.append(
+            {
+                "check": "manufacturable_wall_thickness",
+                "severity": "WARNING",
+                "component": f"Enclosure / Plate Wall ({eff_mat})",
+                "message": (
+                    f"Wall thickness ({enc.wall_mm:.2f} mm) is thinner than standard minimum ({min_wall:.1f} mm) "
+                    f"for {eff_mat}; risk of warping, poor thread engagement, or print failure."
+                ),
+            }
+        )
+
+    # Minimum tube bend radius check between connected fluid parts in 3D primitives
+    all_bom_low = " ".join(f"{b.item} {b.specification}" for b in project.bom).lower()
+    has_elbows = any(k in all_bom_low for k in ("elbow", "90-deg", "90 deg", "right-angle", "fitting"))
+    tube_od_mm = 6.35 if "1/4" in all_bom_low else (9.52 if "3/8" in all_bom_low else 0.0)
+    min_bend_r_mm = round(tube_od_mm * 5.0, 1) if tube_od_mm > 0 else 0.0
+    tight_bends: list[str] = []
+
+    prims = getattr(project, "geometry_primitives", None) or []
+    mat_mermaid = (project.hydraulic_or_mechanical_mermaid or "").strip()
+    if tube_od_mm > 0 and not has_elbows and prims and mat_mermaid:
+        code_to_prim: dict[str, Any] = {}
+        for p in prims:
+            for c in re.findall(r"\b[PC]\d{2}\b", str(getattr(p, "label", "")), flags=re.IGNORECASE):
+                code_to_prim[c.upper()] = p
+        for line in mat_mermaid.splitlines():
+            parts = line.split("-->")
+            if len(parts) < 2:
+                continue
+            for idx in range(len(parts) - 1):
+                c1s = re.findall(r"\b[PC]\d{2}\b", parts[idx], flags=re.IGNORECASE)
+                c2s = re.findall(r"\b[PC]\d{2}\b", parts[idx + 1], flags=re.IGNORECASE)
+                for c1 in c1s:
+                    for c2 in c2s:
+                        pa = code_to_prim.get(c1.upper())
+                        pb = code_to_prim.get(c2.upper())
+                        if pa and pb and pa is not pb:
+                            dist = math.sqrt(
+                                (pa.x_mm - pb.x_mm) ** 2
+                                + (pa.y_mm - pb.y_mm) ** 2
+                                + (pa.z_mm - pb.z_mm) ** 2
+                            )
+                            if dist < min_bend_r_mm * 0.8:
+                                tight_bends.append(f"{c1.upper()}->{c2.upper()} ({dist:.0f} mm)")
+
+    if tight_bends:
+        issues.append(
+            {
+                "check": "minimum_tube_bend_radius",
+                "severity": "WARNING",
+                "component": "Fluid Routing Geometry",
+                "message": (
+                    f"Connected fluid parts ({', '.join(tight_bends[:4])}) sit closer than minimum tubing bend "
+                    f"radius ({min_bend_r_mm:.0f} mm for {tube_od_mm:.1f} mm OD tubing) without 90-deg elbow fittings; "
+                    "tubing may kink."
+                ),
+            }
+        )
+
+    return issues, {
+        "wall_thickness_mm": round(float(enc.wall_mm or 0.0), 2),
+        "min_recommended_wall_mm": min_wall,
+        "tube_min_bend_radius_mm": min_bend_r_mm,
+        "tight_bend_pairs": tight_bends,
+    }
+
+
+def evaluate_material_and_safety(
+    project: PhysicalProject,
+    elec_metrics: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Law 13: Galvanic Corrosion, Polymer Heat-Deflection Ceiling & Wet-to-Dry Electrical Clearance."""
+    issues: list[dict[str, Any]] = []
+    is_wet_domain = any(
+        k in f"{project.category} " .lower() + " ".join(b.item.lower() for b in project.bom)
+        for k in ("water", "osmosis", "espresso", "pump", "fluid", "liquid", "carafe", "tank", "mop")
+    )
+
+    # 1. Galvanic corrosion check on wetted metals (potential difference > 0.35 V in water)
+    wetted_metals: dict[str, float] = {}
+    if is_wet_domain:
+        for item in project.bom:
+            txt = f"{item.item} {item.specification}".lower()
+            if not any(k in txt for k in ("water", "fluid", "spout", "valve", "pump", "tank", "fitting", "membrane", "filter", "manifold", "boiler")):
+                continue
+            for m_key in ("aluminum", "steel", "stainless", "brass", "copper"):
+                if m_key == "steel" and "stainless" in txt:
+                    continue
+                if m_key in txt:
+                    wetted_metals[m_key] = MATERIAL_MECHANICAL_PROPS[m_key]["galvanic_v"]
+        if len(wetted_metals) >= 2:
+            vals = list(wetted_metals.values())
+            delta_v = round(max(vals) - min(vals), 2)
+            if delta_v > 0.35:
+                issues.append(
+                    {
+                        "check": "galvanic_corrosion_risk",
+                        "severity": "WARNING",
+                        "component": "Wetted Metals",
+                        "message": (
+                            f"Dissimilar metals in wet contact ({', '.join(sorted(wetted_metals))}; galvanic potential "
+                            f"difference {delta_v:.2f} V > 0.35 V). Isolate with polymer fittings or standardize on 316L stainless."
+                        ),
+                    }
+                )
+
+    # 2. Polymer continuous temperature ceiling vs. steady-state internal operating temperature
+    op_temp_c = float(elec_metrics.get("estimated_steady_temp_c") or 25.0)
+    lowest_poly_name = None
+    lowest_poly_c = 999.0
+    all_text = f"{project.enclosure.notes} " + " ".join(f"{b.item} {b.specification}" for b in project.bom)
+    all_low = all_text.lower()
+    for poly in ("pla", "petg", "acrylic", "hdpe", "abs", "polypropylene", "polycarbonate"):
+        if re.search(rf"\b{poly}\b", all_low):
+            t_max = MATERIAL_MECHANICAL_PROPS[poly]["max_temp_c"]
+            if t_max < lowest_poly_c:
+                lowest_poly_c = t_max
+                lowest_poly_name = poly.upper()
+
+    if lowest_poly_name and op_temp_c >= lowest_poly_c - 5.0:
+        issues.append(
+            {
+                "check": "polymer_thermal_deflection",
+                "severity": "ERROR",
+                "component": f"Structural Polymer ({lowest_poly_name})",
+                "message": (
+                    f"Steady-state internal temperature ({op_temp_c:.1f} C) reaches or exceeds {lowest_poly_name} "
+                    f"continuous heat-deflection ceiling ({lowest_poly_c:.0f} C). Switch to PETG/ABS/polycarbonate or add cooling."
+                ),
+            }
+        )
+    elif lowest_poly_name and op_temp_c >= lowest_poly_c - 15.0:
+        issues.append(
+            {
+                "check": "polymer_thermal_margin",
+                "severity": "WARNING",
+                "component": f"Structural Polymer ({lowest_poly_name})",
+                "message": (
+                    f"Internal temperature ({op_temp_c:.1f} C) is within 15 C of {lowest_poly_name} softening ceiling "
+                    f"({lowest_poly_c:.0f} C); verify real thermal soak on bench."
+                ),
+            }
+        )
+
+    # 3. Wet-to-dry horizontal splash clearance between fluid components and bare logic boards
+    min_wet_dry_mm = None
+    prims = getattr(project, "geometry_primitives", None) or []
+    if is_wet_domain and prims:
+        wet_prims = [
+            p for p in prims
+            if any(k in str(getattr(p, "label", "")).lower() for k in ("pump", "valve", "solenoid", "filter", "membrane", "tank", "reservoir", "pitcher", "carafe"))
+        ]
+        dry_prims = [
+            p for p in prims
+            if any(k in str(getattr(p, "label", "")).lower() for k in ("esp32", "controller", "buck", "step-down", "mosfet", "switch board", "pcba", "driver"))
+        ]
+        for wp in wet_prims:
+            wx0, wx1, wy0, wy1, wz0, wz1 = primitive_aabb(wp)
+            for dp in dry_prims:
+                dx0, dx1, dy0, dy1, dz0, dz1 = primitive_aabb(dp)
+                # Only check horizontal separation when at overlapping elevation (above-deck dry bays are naturally elevated)
+                if min(wy1, dy1) - max(wy0, dy0) < -5.0:
+                    continue
+                gx = max(0.0, max(wx0 - dx1, dx0 - wx1))
+                gz = max(0.0, max(wz0 - dz1, dz0 - wz1))
+                horiz_gap = math.hypot(gx, gz)
+                if min_wet_dry_mm is None or horiz_gap < min_wet_dry_mm:
+                    min_wet_dry_mm = round(horiz_gap, 1)
+
+        if min_wet_dry_mm is not None and min_wet_dry_mm < 5.0:
+            issues.append(
+                {
+                    "check": "wet_dry_splash_clearance",
+                    "severity": "WARNING",
+                    "component": "Wet/Dry Zone Separation",
+                    "message": (
+                        f"Exposed electronics sit only {min_wet_dry_mm:.1f} mm horizontally from a wetted fluid part at the same elevation; "
+                        "add a drip baffle or increase dry-zone clearance (>= 20 mm recommended)."
+                    ),
+                }
+            )
+
+    return issues, {
+        "is_wet_domain": is_wet_domain,
+        "wetted_metals": sorted(wetted_metals.keys()),
+        "lowest_polymer": lowest_poly_name,
+        "lowest_polymer_max_temp_c": lowest_poly_c if lowest_poly_name else None,
+        "min_wet_dry_horizontal_mm": min_wet_dry_mm,
+    }
+
+
 def run_universal_engineering_checks(project: PhysicalProject) -> dict[str, Any]:
-    """Run all domain-independent engineering, math, and physics laws on a project."""
+    """Run all 13 domain-independent engineering, math, and physics laws on a project."""
     elec_issues, elec_metrics = evaluate_electrical_and_thermal(project)
     rot_issues, rot_checks = evaluate_rotational_mechanics(project)
     pack_issues, pack_metrics = evaluate_packing_and_tolerances(project)
     coll_issues, coll_metrics = evaluate_primitive_collisions(project)
+    stab_issues, stab_metrics = evaluate_static_stability(project)
+    struct_issues, struct_metrics = evaluate_structural_mechanics(project)
+    fluid_issues, fluid_metrics = evaluate_fluid_and_pressure(project)
+    trans_issues, trans_metrics = evaluate_electrical_transients(project, elec_metrics)
+    vib_issues, vib_metrics = evaluate_vibration_and_resonance(project)
+    geom_issues, geom_metrics = evaluate_assembly_geometry(project)
+    mat_issues, mat_metrics = evaluate_material_and_safety(project, elec_metrics)
     ic_issues, ic_summaries = evaluate_interface_contracts(project)
     fmea_issues, fmea_metrics = evaluate_fmea_and_dfma(project)
 
-    all_issues = elec_issues + rot_issues + pack_issues + coll_issues + ic_issues + fmea_issues
+    all_issues = (
+        elec_issues
+        + rot_issues
+        + pack_issues
+        + coll_issues
+        + stab_issues
+        + struct_issues
+        + fluid_issues
+        + trans_issues
+        + vib_issues
+        + geom_issues
+        + mat_issues
+        + ic_issues
+        + fmea_issues
+    )
     return {
         "passed": not any(i["severity"] == "ERROR" for i in all_issues),
+        "laws_evaluated": 13,
         "issues": all_issues,
         "electrical_and_thermal": elec_metrics,
+        "electrical_transients": trans_metrics,
         "rotational_mechanics": rot_checks,
         "packing_and_tolerances": pack_metrics,
         "primitive_collisions": coll_metrics,
+        "static_stability": stab_metrics,
+        "structural_mechanics": struct_metrics,
+        "fluid_and_pressure": fluid_metrics,
+        "vibration_and_resonance": vib_metrics,
+        "assembly_geometry": geom_metrics,
+        "material_and_safety": mat_metrics,
         "interface_contracts": ic_summaries,
         "fmea_and_dfma": fmea_metrics,
     }

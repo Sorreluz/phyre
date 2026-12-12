@@ -3369,12 +3369,27 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     const cv = A.code_verification || null;
     const ue = ps.universal_engineering || null;
     const et = ue ? (ue.electrical_and_thermal || {}) : {};
+    const tr = ue ? (ue.electrical_transients || {}) : {};
     const pt = ue ? (ue.packing_and_tolerances || {}) : {};
-    const uniMetricsHtml = (ue && (et.estimated_load_watts > 0 || pt.internal_volume_liters > 0)) ? `
-      <div class="col-label" style="margin-top:14px;">Universal Physics &amp; Engineering Laws</div>
+    const pc = ue ? (ue.primitive_collisions || {}) : {};
+    const ss = ue ? (ue.static_stability || {}) : {};
+    const sm = ue ? (ue.structural_mechanics || {}) : {};
+    const fl = ue ? (ue.fluid_and_pressure || {}) : {};
+    const vb = ue ? (ue.vibration_and_resonance || {}) : {};
+    const ms = ue ? (ue.material_and_safety || {}) : {};
+    const uniMetricsHtml = ue ? `
+      <div class="col-label" style="margin-top:14px;">Universal Physics, Math &amp; Geometry Laws (${ue.laws_evaluated || 13} enforced)</div>
       <div class="trust-row" style="margin-top:6px;">
         ${et.estimated_bus_current_a > 0 ? `<span class="pill">Ohm's law: ${et.estimated_bus_current_a} A · min wire ${esc(et.recommended_min_wire_gauge || "")}</span>` : ""}
+        ${tr.voltage_drop_pct > 0 ? `<span class="pill ${tr.voltage_drop_pct > 3 ? "pill-amber" : "pill-green"}">Wire voltage drop: ${tr.voltage_drop_pct}% (${tr.two_way_voltage_drop_v} V)</span>` : ""}
         ${et.estimated_temp_rise_c > 0 ? `<span class="pill ${et.estimated_temp_rise_c > 28 ? "pill-amber" : "pill-green"}">Thermal rise: +${et.estimated_temp_rise_c} °C</span>` : ""}
+        ${pc.primitives_checked > 0 ? `<span class="pill ${pc.collision_count > 0 ? "pill-red" : "pill-green"}">3D collisions: ${pc.collision_count} (${pc.primitives_checked} solids)</span>` : ""}
+        ${ss.checked ? `<span class="pill ${ss.min_tipping_angle_deg < 15 ? "pill-amber" : "pill-green"}">Tipping margin: ${ss.min_tipping_angle_deg}° (CG height ${ss.cg_height_above_floor_mm} mm)</span>` : ""}
+        ${sm.plate_thickness_mm > 0 ? `<span class="pill ${sm.bending_safety_factor < 2 ? "pill-red" : "pill-green"}">Base sag: ${sm.deflection_mm} mm (SF ${sm.bending_safety_factor}×)</span>` : ""}
+        ${fl.tube_velocity_m_s > 0 ? `<span class="pill ${fl.tube_velocity_m_s > 3 ? "pill-amber" : "pill-green"}">Tube flow velocity: ${fl.tube_velocity_m_s} m/s</span>` : ""}
+        ${tr.estimated_runtime_min != null ? `<span class="pill">Battery runtime: ~${tr.estimated_runtime_min} min (${tr.battery_c_rate || "—"}C)</span>` : ""}
+        ${vb.isolation_ratio != null ? `<span class="pill">Vibration ratio: ${vb.isolation_ratio}× f_n</span>` : ""}
+        ${ms.min_wet_dry_horizontal_mm != null ? `<span class="pill ${ms.min_wet_dry_horizontal_mm < 5 ? "pill-amber" : "pill-green"}">Wet/dry gap: ${ms.min_wet_dry_horizontal_mm} mm</span>` : ""}
         ${pt.internal_volume_liters > 0 ? `<span class="pill">Internal volume: ${pt.internal_volume_liters} L</span>` : ""}
         ${(ue.interface_contracts || []).length ? `<span class="pill">Interface contracts: ${ue.interface_contracts.length}</span>` : ""}
         ${(pt.tolerance_chains || []).length ? `<span class="pill">Tolerance stack-ups: ${pt.tolerance_chains.length}</span>` : ""}

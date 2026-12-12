@@ -321,6 +321,124 @@ class TestUniversalEngineeringKernel(unittest.TestCase):
         self.assertIn("P01 Pump", issues2[0]["message"])
         self.assertIn("P02 Valve", issues2[0]["message"])
 
+    def test_all_seven_new_universal_physics_math_and_geometry_laws(self) -> None:
+        from phyre.engineering import (
+            evaluate_assembly_geometry,
+            evaluate_electrical_transients,
+            evaluate_fluid_and_pressure,
+            evaluate_material_and_safety,
+            evaluate_static_stability,
+            evaluate_structural_mechanics,
+            evaluate_vibration_and_resonance,
+            run_universal_engineering_checks,
+        )
+        from phyre.models import BOMItem, SolidPrimitive
+
+        # Law 7: Static Equilibrium & Tipping (overhanging heavy weight outside support footprint -> ERROR)
+        p_tip = make_synthetic_complete_project()
+        p_tip.geometry_primitives = [
+            SolidPrimitive(label="Base Plinth", shape="box", x_mm=0, y_mm=-100, z_mm=0, sx_mm=100, sy_mm=10, sz_mm=100),
+            SolidPrimitive(label="Heavy Motor Stack", shape="box", x_mm=140, y_mm=80, z_mm=0, sx_mm=90, sy_mm=120, sz_mm=90),
+        ]
+        tip_issues, tip_m = evaluate_static_stability(p_tip)
+        self.assertTrue(tip_m["checked"])
+        self.assertTrue(any(i["check"] == "static_tipping_instability" and i["severity"] == "ERROR" for i in tip_issues))
+
+        # Law 8: Structural Bending & Shaft Torsional Shear (thin 1.5 mm HDPE under 12 kg + 3 mm shaft at 4 N-m -> ERRORS)
+        p_str = make_synthetic_complete_project()
+        p_str.hardware_revision = "rev1_bench_rig"
+        p_str.enclosure.width_mm = 300.0
+        p_str.enclosure.depth_mm = 260.0
+        p_str.enclosure.wall_mm = 1.5
+        p_str.enclosure.notes = "1.5 mm HDPE flat baseplate"
+        p_str.geometry_primitives = [
+            SolidPrimitive(label="Flat Baseplate", shape="box", x_mm=0, y_mm=-100, z_mm=0, sx_mm=300, sy_mm=1.5, sz_mm=260),
+        ]
+        p_str.raw_materials[0].mass_kg = 12.0
+        p_str.bom.append(BOMItem("Drive", "High-Torque Motor", "24V DC, 4.0 N-m torque, 3 mm shaft", 1, 50.0, 20.0))
+        str_issues, str_m = evaluate_structural_mechanics(p_str)
+        str_checks = {i["check"] for i in str_issues}
+        self.assertIn("structural_plate_yield", str_checks)
+        self.assertIn("structural_plate_deflection", str_checks)
+        self.assertIn("shaft_torsional_yield", str_checks)
+        self.assertGreater(str_m["deflection_mm"], str_m["deflection_limit_mm"])
+
+        # Law 9: Fluid & Airflow Pressure Deficit + Velocity Choking + Pressure Burst Margin
+        p_fl = make_synthetic_complete_project()
+        p_fl.physics_limits.append("Target suction static pressure 3200 Pa across carpet")
+        p_fl.bom.append(BOMItem("Air", "Radial Blower", "24V DC blower, 1020 Pa static pressure", 1, 45.0, 15.0))
+        p_fl.bom.append(BOMItem("Fluidics", "High-Flow Pump", "24V DC pump, 4.0 L/min, 100 PSI nominal", 1, 35.0, 12.0))
+        p_fl.bom.append(BOMItem("Fluidics", "Thin Tubing", "1/4-in OD polyethylene tubing, 90 PSI rated", 1, 8.0, 2.0))
+        fl_issues, fl_m = evaluate_fluid_and_pressure(p_fl)
+        fl_checks = {i["check"] for i in fl_issues}
+        self.assertIn("fluid_pressure_deficit", fl_checks)
+        self.assertIn("fluid_tube_velocity_choking", fl_checks)
+        self.assertIn("fluid_pressure_burst_margin", fl_checks)
+        self.assertGreater(fl_m["tube_velocity_m_s"], 3.0)
+
+        # Law 10: Electrical Transients (thin 26 AWG drop + stall inrush + missing flyback + high battery C-rate)
+        p_tr = make_synthetic_complete_project()
+        p_tr.bom = [
+            BOMItem("Electronics", "Power Harness", "26 AWG thin wire lead", 1, 4.0, 1.0),
+            BOMItem("Electronics", "Controller", "ESP32-S3 microcontroller", 1, 12.0, 4.0),
+            BOMItem("Fluidics", "Solenoid Valve", "24V DC solenoid, stall current 12 A", 1, 18.0, 5.0),
+            BOMItem("Power", "Lithium Battery Pack", "12V 500 mAh Li-ion battery pack", 1, 20.0, 8.0),
+        ]
+        tr_issues, tr_m = evaluate_electrical_transients(
+            p_tr,
+            {"bus_voltage_v": 12.0, "estimated_bus_current_a": 6.0, "psu_rated_amps": 5.0, "active_load_watts": 72.0},
+        )
+        tr_checks = {i["check"] for i in tr_issues}
+        self.assertIn("wire_voltage_drop_excessive", tr_checks)
+        self.assertIn("electrical_inrush_brownout", tr_checks)
+        self.assertIn("inductive_flyback_protection", tr_checks)
+        self.assertIn("battery_discharge_crate", tr_checks)
+        self.assertGreater(tr_m["battery_c_rate"], 10.0)
+
+        # Law 11: Vibration Resonance Band (750 RPM = 12.5 Hz right on ~12.9 Hz silicone mount natural frequency)
+        p_vb = make_synthetic_complete_project()
+        p_vb.bom.append(BOMItem("Drive", "Motor on Silicone Mounts", "24V motor, 750 RPM, rubber isolation mounts", 1, 30.0, 10.0))
+        vb_issues, vb_m = evaluate_vibration_and_resonance(p_vb)
+        self.assertTrue(any(i["check"] == "vibration_resonance_band" for i in vb_issues))
+        self.assertAlmostEqual(vb_m["forcing_frequency_hz"], 12.5, places=1)
+
+        # Law 12: Assembly Geometry (thin 0.5 mm plastic wall + tight 1/4-in tube bend without elbows)
+        p_ag = make_synthetic_complete_project()
+        p_ag.enclosure.wall_mm = 0.5
+        p_ag.enclosure.notes = "0.5 mm PLA shell"
+        p_ag.bom = [BOMItem("Fluidics", "Tubing", "1/4-in OD polyethylene tubing", 1, 8.0, 2.0)]
+        p_ag.hydraulic_or_mechanical_mermaid = "flowchart LR\n  A[P01 Pump] --> B[P02 Filter]"
+        p_ag.geometry_primitives = [
+            SolidPrimitive(label="P01 Pump", shape="box", x_mm=0, y_mm=0, z_mm=0, sx_mm=40, sy_mm=40, sz_mm=40),
+            SolidPrimitive(label="P02 Filter", shape="box", x_mm=15, y_mm=0, z_mm=0, sx_mm=40, sy_mm=40, sz_mm=40),
+        ]
+        ag_issues, _ = evaluate_assembly_geometry(p_ag)
+        ag_checks = {i["check"] for i in ag_issues}
+        self.assertIn("manufacturable_wall_thickness", ag_checks)
+        self.assertIn("minimum_tube_bend_radius", ag_checks)
+
+        # Law 13: Material Science & Safety (Aluminum + Copper galvanic corrosion, PLA melting at 52C, wet/dry 2 mm gap)
+        p_ms = make_synthetic_complete_project()
+        p_ms.category = "countertop water purifier"
+        p_ms.enclosure.notes = "PLA enclosure housing"
+        p_ms.bom = [
+            BOMItem("Fluidics", "Aluminum Water Manifold", "Bare aluminum water pump block", 1, 20.0, 6.0),
+            BOMItem("Fluidics", "Copper Water Spout", "Copper water outlet fitting", 1, 12.0, 3.0),
+        ]
+        p_ms.geometry_primitives = [
+            SolidPrimitive(label="P01 Water Pump", shape="box", x_mm=0, y_mm=0, z_mm=0, sx_mm=40, sy_mm=40, sz_mm=40),
+            SolidPrimitive(label="P02 ESP32 Controller", shape="box", x_mm=42, y_mm=0, z_mm=0, sx_mm=40, sy_mm=20, sz_mm=40),
+        ]
+        ms_issues, _ = evaluate_material_and_safety(p_ms, {"estimated_steady_temp_c": 52.0})
+        ms_checks = {i["check"] for i in ms_issues}
+        self.assertIn("galvanic_corrosion_risk", ms_checks)
+        self.assertIn("polymer_thermal_deflection", ms_checks)
+        self.assertIn("wet_dry_splash_clearance", ms_checks)
+
+        # Full runner reports all 13 universal laws evaluated
+        full = run_universal_engineering_checks(make_synthetic_complete_project())
+        self.assertEqual(full["laws_evaluated"], 13)
+
 
 if __name__ == "__main__":
     unittest.main()

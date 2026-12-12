@@ -672,10 +672,10 @@ def make_demo_project(name: str = "hydroflow-1") -> PhysicalProject:
             SolidPrimitive(
                 label="Control PCBA Dry Bay (C01) [M1]",
                 shape="box",
-                x_mm=-34.0,
+                x_mm=-38.0,
                 y_mm=62.0,
                 z_mm=18.0,
-                sx_mm=66.0,
+                sx_mm=52.0,
                 sy_mm=66.0,
                 sz_mm=24.0,
                 color_hex="#15803d",
