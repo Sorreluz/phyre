@@ -15,8 +15,10 @@ from phyre.analysis import (
     calculate_idiot_index,
     run_full_analysis,
 )
+from phyre.demo import make_demo_project
 from phyre.generators import (
     compile_project_artifacts,
+    generate_openscad_script,
     render_bom_csv,
     render_cad_starter_script,
     render_dossier_markdown,
@@ -92,6 +94,37 @@ class TestAnalysisAndGenerators(unittest.TestCase):
             idx_html = render_library_index_html(discovered)
             self.assertIn("UNIT-A", idx_html)
             self.assertIn("UNIT-B", idx_html)
+
+    def test_openscad_script_with_geometry_primitives(self) -> None:
+        proj = make_demo_project()
+        scad = generate_openscad_script(proj)
+
+        self.assertIn("width_mm = 180.000;", scad)
+        self.assertIn("depth_mm = 300.000;", scad)
+        self.assertIn("height_mm = 340.000;", scad)
+        self.assertIn("wall_mm = 3.000;", scad)
+        self.assertIn("module enclosure_shell()", scad)
+        self.assertIn("assembly();", scad)
+        for module_id in {p.module_id for p in proj.geometry_primitives}:
+            self.assertIn(f"module {module_id}()", scad)
+            self.assertIn(f"    {module_id}();", scad)
+        self.assertEqual(scad.count("{"), scad.count("}"))
+        self.assertEqual(scad.count("("), scad.count(")"))
+
+    def test_openscad_script_without_geometry_primitives(self) -> None:
+        proj = make_synthetic_complete_project()
+        self.assertEqual(proj.geometry_primitives, [])
+        scad = generate_openscad_script(proj)
+
+        self.assertIn("width_mm = 200.000;", scad)
+        self.assertIn("depth_mm = 350.000;", scad)
+        self.assertIn("height_mm = 360.000;", scad)
+        self.assertIn("wall_mm = 3.200;", scad)
+        self.assertIn("module enclosure_shell()", scad)
+        self.assertIn("difference()", scad)
+        self.assertIn("assembly();", scad)
+        self.assertEqual(scad.count("{"), scad.count("}"))
+        self.assertEqual(scad.count("("), scad.count(")"))
 
 
 if __name__ == "__main__":
