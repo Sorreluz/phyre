@@ -257,8 +257,11 @@ class TestUniversalEngineeringKernel(unittest.TestCase):
             html_out = render_dashboard_html(reloaded, workspace=ws, asset_url_prefix="/assets/rev1/")
             self.assertIn("Rev 1 · Open Bench Rig", html_out)
             self.assertIn("Open Baseplate", html_out)
-            self.assertIn("How this machine works", html_out)
-            self.assertIn("renderSystemFlowDiagram", html_out)
+            self.assertIn("How this machine works &amp; connects", html_out)
+            self.assertIn("electrical-flow-svg", html_out)
+            self.assertIn("connection-map-wrap", html_out)
+            self.assertIn("btn-connections", html_out)
+            self.assertIn("draw3DCurve", html_out)
             self.assertIn("viewer-legend", html_out)
 
 

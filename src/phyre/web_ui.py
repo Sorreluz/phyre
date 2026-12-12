@@ -498,6 +498,73 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       color: var(--muted);
       margin-top: 6px;
     }
+    .flow-subhead {
+      font-size: 0.76rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin: 14px 0 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .flow-subhead:first-child { margin-top: 0; }
+    .conn-grid {
+      display: grid;
+      gap: 7px;
+      margin-top: 8px;
+    }
+    .conn-row {
+      display: grid;
+      grid-template-columns: 92px minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center;
+      gap: 10px;
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #ffffff;
+      font-size: 0.81rem;
+      line-height: 1.35;
+    }
+    @media (max-width: 680px) {
+      .conn-row {
+        grid-template-columns: 1fr;
+        gap: 5px;
+      }
+    }
+    .conn-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.68rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+    .conn-fluid { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
+    .conn-clean { background: #dcfce7; color: #166534; border: 1px solid #bbf7d0; }
+    .conn-waste { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+    .conn-power { background: #fee2e2; color: #991b1b; border: 1px solid #fecaca; }
+    .conn-signal { background: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff; }
+    .conn-mech { background: #f4f4f5; color: #27272a; border: 1px solid #e4e4e7; }
+    .conn-mid {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      font-size: 0.72rem;
+      color: var(--muted);
+      padding: 0 4px;
+    }
+    .conn-mid strong {
+      color: var(--ink-2);
+      font-weight: 600;
+    }
 
     /* Visual Panel Cut Sheet (4 compact pictorial cards) */
     .cut-grid {
@@ -1048,18 +1115,38 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- HOW THIS MACHINE WORKS (Universal Visual System Flow Diagram parsed from Stage 5 architecture) -->
+      <!-- HOW THIS MACHINE WORKS & CONNECTS (Universal Two-Layer Visual Map + Part-to-Part Connection Checklist) -->
       <section class="manual-page" id="how-it-works" style="display:none;">
         <div class="page-head">
           <div class="page-title-wrap">
             <span class="step-badge step-badge-outline">→</span>
             <div>
-              <h2 class="page-title">How this machine works</h2>
-              <p class="page-sub" id="how-it-works-sub">Follow the path from raw input through each stage to the finished output.</p>
+              <h2 class="page-title">How this machine works &amp; connects</h2>
+              <p class="page-sub" id="how-it-works-sub">Every tube, power wire, and control connection between parts at a glance.</p>
             </div>
           </div>
         </div>
-        <div class="diagram-frame" id="system-flow-svg" style="background:#ffffff;padding:18px 14px;"></div>
+        <div id="flow-material-block" style="display:none;">
+          <div class="flow-subhead">
+            <span id="flow-material-label">1. Material &amp; fluid path</span>
+            <span>Solid arrows show flow direction</span>
+          </div>
+          <div class="diagram-frame" id="system-flow-svg" style="background:#ffffff;padding:16px 12px;"></div>
+        </div>
+        <div id="flow-electrical-block" style="display:none;">
+          <div class="flow-subhead">
+            <span>2. Power &amp; control path</span>
+            <span>Solid red = power · Dashed purple = control &amp; sensors</span>
+          </div>
+          <div class="diagram-frame" id="electrical-flow-svg" style="background:#ffffff;padding:16px 12px;"></div>
+        </div>
+        <div id="connection-map-block" style="display:none;">
+          <div class="flow-subhead">
+            <span>3. Exact part-to-part connection guide</span>
+            <span id="connection-count-label"></span>
+          </div>
+          <div class="conn-grid" id="connection-map-wrap"></div>
+        </div>
         <div id="system-flow-paths" style="margin-top:12px;display:grid;gap:6px;"></div>
       </section>
 
@@ -1094,6 +1181,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
             <button class="view-pill active" type="button" id="btn-studio">Studio 3D</button>
             <button class="view-pill" type="button" id="btn-exploded">Exploded 3D</button>
             <button class="view-pill" type="button" id="btn-xray">X-Ray</button>
+            <button class="view-pill active" type="button" id="btn-connections" style="display:none;">Lines: ON</button>
             <button class="view-pill" type="button" id="btn-mesh" style="display:none;">Mesh</button>
             <button class="view-pill" type="button" id="btn-illustrated" style="display:none;">Illustrated</button>
           </div>
@@ -1138,7 +1226,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <div id="wiring-svg-wrap"></div>
           <div class="safety-bar">⚠ Check positive (+) and negative (−) polarity before plugging into wall power.</div>
         </div>
-        <details>
+        <details open>
           <summary><span>Pin-by-pin wiring table</span></summary>
           <div class="details-body">
             <div class="table-wrap"><table id="wiring-table"></table></div>
@@ -1301,12 +1389,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       heroBox.classList.add("show");
     }
 
-    // Universal "How this machine works" Visual System Flow Renderer (parses Stage 5 flowchart for ANY product)
-    const renderSystemFlowDiagram = (mermaidText) => {
+    // Universal "How this machine works & connects" Visual System Flow + Part-to-Part Connection Renderer
+    const parseMermaidGraph = (mermaidText) => {
       const raw = String(mermaidText || "").trim();
-      if (!raw) return;
       const nodes = new Map();
       const edges = [];
+      if (!raw) return { nodes, edges };
       const parseNodeToken = (tok) => {
         const s = tok.trim();
         const m = /^([A-Za-z0-9_]+)\s*(?:\[([^\]]+)\]|\(([^)]+)\))?$/.exec(s);
@@ -1338,9 +1426,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           prevId = nextId;
         }
       });
-      if (!nodes.size || !edges.length) return;
+      return { nodes, edges };
+    };
 
-      // Topological column assignment (BFS longest path from root inputs)
+    const buildFlowSvg = (graph, mode) => {
+      const { nodes, edges } = graph;
+      if (!nodes.size || !edges.length) return { svg: "", roots: [], adj: new Map() };
       const inDeg = new Map();
       const adj = new Map();
       nodes.forEach((_, id) => { inDeg.set(id, 0); adj.set(id, []); });
@@ -1383,7 +1474,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const c1 = col.get(e.from) || 0;
         const c2 = col.get(e.to) || 0;
         if (e.label && c2 > c1) {
-          const pillW = Math.min(110, Math.max(76, clip(e.label, 16).length * 6.2 + 18));
+          const pillW = Math.min(118, Math.max(76, clip(e.label, 18).length * 6.2 + 18));
           gapAfter[c1] = Math.max(gapAfter[c1], Math.ceil(pillW + 26));
         }
       });
@@ -1425,10 +1516,20 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const x1 = p1.x + nodeW, y1 = p1.y + nodeH / 2;
         const x2 = p2.x, y2 = p2.y + nodeH / 2;
         const mx = (x1 + x2) / 2;
-        const isWaste = /reject|waste|brine|drain|exhaust/i.test(e.label + " " + (nodes.get(e.to) || ""));
-        const isClean = /clean|permeate|pure|cup|pitcher|carafe/i.test(e.label + " " + (nodes.get(e.to) || ""));
-        const stroke = isWaste ? "#b45309" : (isClean ? "#15803d" : "#18181b");
-        const dash = isWaste ? 'stroke-dasharray="5 3"' : "";
+        let stroke = "#18181b";
+        let dash = "";
+        if (mode === "electrical") {
+          const sigText = e.label + " " + (nodes.get(e.from) || "") + " " + (nodes.get(e.to) || "");
+          const isSignal = /gpio|pwm|sensor|probe|level|tds|signal|i2c|spi|uart|encoder|switch/i.test(sigText)
+            && !/brick|supply|barrel|buck|regulator|mosfet/i.test(e.label);
+          stroke = isSignal ? "#6d28d9" : "#b91c1c";
+          dash = isSignal ? 'stroke-dasharray="5 3"' : "";
+        } else {
+          const isWaste = /reject|waste|brine|drain|exhaust/i.test(e.label + " " + (nodes.get(e.to) || ""));
+          const isClean = /clean|permeate|pure|cup|pitcher|carafe/i.test(e.label + " " + (nodes.get(e.to) || ""));
+          stroke = isWaste ? "#b45309" : (isClean ? "#15803d" : "#0369a1");
+          dash = isWaste ? 'stroke-dasharray="5 3"' : "";
+        }
         const pathD = Math.abs(y1 - y2) < 2
           ? `M${x1} ${y1} L${x2 - 4} ${y2}`
           : `M${x1} ${y1} C${mx} ${y1}, ${mx} ${y2}, ${x2 - 4} ${y2}`;
@@ -1437,8 +1538,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <polygon points="${x2},${y2} ${x2 - 8},${y2 - 4.5} ${x2 - 8},${y2 + 4.5}" fill="${stroke}"/>
         `);
         if (e.label) {
-          const shortLbl = clip(e.label, 16);
-          const pillW = Math.min(110, Math.max(76, shortLbl.length * 6.2 + 18));
+          const shortLbl = clip(e.label, 18);
+          const pillW = Math.min(118, Math.max(76, shortLbl.length * 6.2 + 18));
           const ly = (y1 + y2) / 2;
           edgeLabelsSvg.push(`
             <rect x="${mx - pillW / 2}" y="${ly - 10}" width="${pillW}" height="20" rx="10" fill="#ffffff" stroke="${stroke}" stroke-width="1.2"/>
@@ -1451,49 +1552,169 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const p = pos.get(id);
         const isRoot = (inDeg.get(id) || 0) === 0;
         const isSink = (adj.get(id) || []).length === 0;
-        const isWaste = /reject|waste|brine|drain/i.test(label);
-        const isClean = isSink && !isWaste;
-        const fill = isRoot ? "#18181b" : (isWaste ? "#fffbeb" : (isClean ? "#f0fdf4" : "#ffffff"));
-        const stroke = isWaste ? "#b45309" : (isClean ? "#15803d" : "#18181b");
-        const ink = isRoot ? "#ffffff" : (isWaste ? "#92400e" : (isClean ? "#166534" : "#18181b"));
-        const tag = isRoot ? "INPUT" : (isWaste ? "WASTE OUT" : (isClean ? "CLEAN OUT" : ""));
+        let fill = "#ffffff", stroke = "#18181b", ink = "#18181b", tag = "";
+        if (mode === "electrical") {
+          const isPower = /brick|supply|psu|adapter|24v|12v|battery|mains/i.test(label) && isRoot;
+          const isCtrl = /esp32|controller|mcu|stm32|arduino|brain/i.test(label);
+          const isSensor = /sensor|probe|tds|level|switch|encoder/i.test(label);
+          if (isPower) { fill = "#991b1b"; stroke = "#991b1b"; ink = "#ffffff"; tag = "POWER IN"; }
+          else if (isCtrl) { fill = "#1e1b4b"; stroke = "#1e1b4b"; ink = "#ffffff"; tag = "CONTROLLER"; }
+          else if (isSensor) { fill = "#f5f3ff"; stroke = "#6d28d9"; ink = "#5b21b6"; tag = "SENSOR"; }
+          else if (isSink) { fill = "#fef2f2"; stroke = "#b91c1c"; ink = "#7f1d1d"; tag = "LOAD"; }
+        } else {
+          const isWaste = /reject|waste|brine|drain/i.test(label);
+          const isClean = isSink && !isWaste;
+          fill = isRoot ? "#18181b" : (isWaste ? "#fffbeb" : (isClean ? "#f0fdf4" : "#ffffff"));
+          stroke = isWaste ? "#b45309" : (isClean ? "#15803d" : "#18181b");
+          ink = isRoot ? "#ffffff" : (isWaste ? "#92400e" : (isClean ? "#166534" : "#18181b"));
+          tag = isRoot ? "INPUT" : (isWaste ? "WASTE OUT" : (isClean ? "CLEAN OUT" : ""));
+        }
         const lines = wrapLines(label, 20);
         const baseY = p.y + (tag ? 26 : (lines.length === 1 ? 33 : lines.length === 2 ? 26 : 20));
         return `
           <rect x="${p.x}" y="${p.y}" width="${nodeW}" height="${nodeH}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="${isRoot || isSink ? "2" : "1.5"}"/>
-          ${tag ? `<text x="${p.x + nodeW / 2}" y="${p.y + 13}" text-anchor="middle" font-size="8" font-weight="800" letter-spacing="0.06em" fill="${isRoot ? "#a1a1aa" : stroke}">${tag}</text>` : ""}
+          ${tag ? `<text x="${p.x + nodeW / 2}" y="${p.y + 13}" text-anchor="middle" font-size="8" font-weight="800" letter-spacing="0.06em" fill="${fill === "#18181b" || fill === "#991b1b" || fill === "#1e1b4b" ? "#e4e4e7" : stroke}">${tag}</text>` : ""}
           ${lines.map((ln, idx) => `<text x="${p.x + nodeW / 2}" y="${baseY + idx * 12}" text-anchor="middle" font-size="10.5" font-weight="700" fill="${ink}">${esc(ln)}</text>`).join("")}
         `;
       }).join("");
 
-      document.getElementById("system-flow-svg").innerHTML = `
+      const svg = `
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" style="max-width:100%;height:auto;display:block;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif;">
           ${edgePathsSvg.join("")}
           ${nodesSvg}
           ${edgeLabelsSvg.join("")}
         </svg>
       `;
-
-      // Concise human-readable path summary beneath the diagram
-      const pathRows = [];
-      const trace = (u, chain) => {
-        const outs = adj.get(u) || [];
-        if (!outs.length || chain.length > 10) {
-          pathRows.push(chain.join(" → "));
-          return;
-        }
-        outs.forEach((e) => {
-          const stepLbl = e.label ? `(${e.label}) ${nodes.get(e.to)}` : nodes.get(e.to);
-          trace(e.to, [...chain, stepLbl]);
-        });
-      };
-      roots.forEach((r) => trace(r, [nodes.get(r)]));
-      document.getElementById("system-flow-paths").innerHTML = pathRows.slice(0, 4).map((line, i) => `
-        <div class="micro-step"><span class="micro-num">${i + 1}</span><span>${esc(line)}</span></div>
-      `).join("");
-      document.getElementById("how-it-works").style.display = "block";
+      return { svg, roots, adj };
     };
-    renderSystemFlowDiagram(P.hydraulic_or_mechanical_mermaid);
+
+    const MAT_GRAPH = parseMermaidGraph(P.hydraulic_or_mechanical_mermaid);
+    const ELEC_GRAPH = parseMermaidGraph(P.electrical_mermaid);
+
+    const renderSystemFlowDiagram = () => {
+      let shown = false;
+      const matRes = buildFlowSvg(MAT_GRAPH, "material");
+      if (matRes.svg) {
+        const catLow = String(P.category || "").toLowerCase();
+        const matTitle = /water|osmosis|espresso|fluid|pump/i.test(catLow)
+          ? "1. Water & tubing path (where water enters, splits, and exits)"
+          : /air|hepa|fan|purifier/i.test(catLow)
+            ? "1. Airflow & filter path"
+            : "1. Material & mechanical path";
+        document.getElementById("flow-material-label").textContent = matTitle;
+        document.getElementById("system-flow-svg").innerHTML = matRes.svg;
+        document.getElementById("flow-material-block").style.display = "block";
+        shown = true;
+
+        // Concise human-readable path summary beneath the diagram
+        const pathRows = [];
+        const trace = (u, chain) => {
+          const outs = matRes.adj.get(u) || [];
+          if (!outs.length || chain.length > 10) {
+            pathRows.push(chain.join(" → "));
+            return;
+          }
+          outs.forEach((e) => {
+            const stepLbl = e.label ? `(${e.label}) ${MAT_GRAPH.nodes.get(e.to)}` : MAT_GRAPH.nodes.get(e.to);
+            trace(e.to, [...chain, stepLbl]);
+          });
+        };
+        matRes.roots.forEach((r) => trace(r, [MAT_GRAPH.nodes.get(r)]));
+        document.getElementById("system-flow-paths").innerHTML = pathRows.slice(0, 4).map((line, i) => `
+          <div class="micro-step"><span class="micro-num">${i + 1}</span><span>${esc(line)}</span></div>
+        `).join("");
+      }
+
+      const elecRes = buildFlowSvg(ELEC_GRAPH, "electrical");
+      if (elecRes.svg) {
+        document.getElementById("electrical-flow-svg").innerHTML = elecRes.svg;
+        document.getElementById("flow-electrical-block").style.display = "block";
+        shown = true;
+      }
+
+      // Build complete human-readable Part-to-Part Connection Guide (tubes, power wires, control signals, interfaces)
+      const contracts = Array.isArray(P.interface_contracts) ? P.interface_contracts : [];
+      const findContractHint = (fromTxt, toTxt) => {
+        const fCodes = (String(fromTxt).match(/\b[PC]\d{2}\b/gi) || []).map((c) => c.toUpperCase());
+        const tCodes = (String(toTxt).match(/\b[PC]\d{2}\b/gi) || []).map((c) => c.toUpperCase());
+        const hit = contracts.find((ic) => {
+          const s = String(ic.source_part || "").toUpperCase();
+          const t = String(ic.target_part || "").toUpperCase();
+          return (fCodes.includes(s) && tCodes.includes(t)) || (fCodes.includes(t) && tCodes.includes(s));
+        });
+        return hit ? `${hit.source_spec} → ${hit.target_spec}` : "";
+      };
+
+      const connRows = [];
+      const seenPairs = new Set();
+      MAT_GRAPH.edges.forEach((e) => {
+        const fromName = MAT_GRAPH.nodes.get(e.from) || e.from;
+        const toName = MAT_GRAPH.nodes.get(e.to) || e.to;
+        const isWaste = /reject|waste|brine|drain|exhaust/i.test(e.label + " " + toName);
+        const isClean = /clean|permeate|pure|cup|pitcher|carafe/i.test(e.label + " " + toName);
+        const badgeClass = isWaste ? "conn-waste" : (isClean ? "conn-clean" : "conn-fluid");
+        const badgeText = isWaste ? "Waste Tube" : (isClean ? "Clean Tube" : "Flow Tube");
+        const hint = findContractHint(fromName, toName);
+        const via = e.label
+          ? (hint ? `${e.label} · ${hint}` : e.label)
+          : (hint || (/water|osmosis|fluid/i.test(P.category || "") ? "1/4-in push-fit tube (push 14 mm deep)" : "Direct flow connection"));
+        seenPairs.add(`${fromName}=>${toName}`);
+        connRows.push({ badgeClass, badgeText, fromName, via, toName });
+      });
+
+      ELEC_GRAPH.edges.forEach((e) => {
+        const fromName = ELEC_GRAPH.nodes.get(e.from) || e.from;
+        const toName = ELEC_GRAPH.nodes.get(e.to) || e.to;
+        const isSignal = /gpio|pwm|sensor|probe|level|tds|signal|i2c|spi|uart|encoder|switch/i.test(e.label + " " + fromName + " " + toName)
+          && !/brick|supply|barrel|buck|regulator|mosfet/i.test(e.label);
+        const badgeClass = isSignal ? "conn-signal" : "conn-power";
+        const badgeText = isSignal ? "Control Wire" : "Power Wire";
+        const hint = findContractHint(fromName, toName);
+        const via = e.label
+          ? (hint ? `${e.label} · ${hint}` : e.label)
+          : (hint || (isSignal ? "Low-voltage signal jumper wire" : "Power wire (+ / − matched)"));
+        seenPairs.add(`${fromName}=>${toName}`);
+        connRows.push({ badgeClass, badgeText, fromName, via, toName });
+      });
+
+      contracts.forEach((ic) => {
+        const already = connRows.some((r) =>
+          r.fromName.toUpperCase().includes(String(ic.source_part || "").toUpperCase())
+          && r.toName.toUpperCase().includes(String(ic.target_part || "").toUpperCase())
+        );
+        if (!already && ic.source_part && ic.target_part) {
+          const dom = String(ic.domain || "");
+          const badgeClass = dom.includes("power") ? "conn-power" : dom.includes("signal") ? "conn-signal" : dom.includes("fluid") ? "conn-fluid" : "conn-mech";
+          const badgeText = dom.includes("power") ? "Power Link" : dom.includes("signal") ? "Signal Link" : dom.includes("fluid") ? "Fluid Link" : "Mechanical";
+          connRows.push({
+            badgeClass,
+            badgeText,
+            fromName: `${ic.source_part} (${ic.source_spec})`,
+            via: `${ic.operating_value} ${ic.unit} operating (rated ${ic.max_rating} ${ic.unit})`,
+            toName: `${ic.target_part} (${ic.target_spec})`,
+          });
+        }
+      });
+
+      if (connRows.length) {
+        document.getElementById("connection-count-label").textContent = `${connRows.length} physical connections`;
+        document.getElementById("connection-map-wrap").innerHTML = connRows.map((c) => `
+          <div class="conn-row">
+            <span class="conn-badge ${c.badgeClass}">${esc(c.badgeText)}</span>
+            <div><strong>${esc(c.fromName)}</strong></div>
+            <div class="conn-mid"><span>──▶</span><strong>${esc(clip(c.via, 52))}</strong></div>
+            <div><strong>${esc(c.toName)}</strong></div>
+          </div>
+        `).join("");
+        document.getElementById("connection-map-block").style.display = "block";
+        shown = true;
+      }
+
+      if (shown) {
+        document.getElementById("how-it-works").style.display = "block";
+      }
+    };
+    renderSystemFlowDiagram();
 
     // Minimalist monochrome IKEA SVG icons by part type (word-boundary safe so "fluidics" never matches "ui")
     const partIconSvg = (text) => {
@@ -1754,6 +1975,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     let yaw = -0.58;
     let pitch = 0.28;
     let viewMode = "studio"; // studio | exploded | xray | mesh | illustrated
+    let showConnections = true;
     let explodeTarget = 0;
     let explodeCurrent = 0;
     let loadedMeshFaces = null;
@@ -2243,6 +2465,151 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         }
       }
 
+      // Live 3D Tubes, Power Wires, Signal Wires & Floating Part Labels (for universal primitive builds)
+      if (PRIMS.length > 0 && showConnections && viewMode !== "mesh") {
+        const modOrder = Array.from(new Set(PRIMS.map((p) => p.module_id || "M1")));
+        const anchors = PRIMS.map((pr, idx) => {
+          const mIdx = Math.max(0, modOrder.indexOf(pr.module_id || "M1"));
+          const isBase = idx === 0 && /base|plate|board|frame|rail/i.test(pr.label || "");
+          const liftY = isBase ? -spread * 0.45 : (mIdx * 0.55 + 0.35) * spread;
+          const x = Number(pr.x_mm || 0);
+          const y = Number(pr.y_mm || 0) + liftY;
+          const z = Number(pr.z_mm || 0);
+          const sy = Number(pr.sy_mm || 20);
+          const codes = (String(pr.label || "").match(/\b[PC]\d{2}\b/gi) || []).map((c) => c.toUpperCase());
+          const shortTag = codes.length
+            ? codes.slice(0, 2).join("/")
+            : (/pitcher|carafe/i.test(pr.label || "") ? "Pitcher" : clip(pr.label || "", 10));
+          return { pr, idx, isBase, x, y, z, topY: y + sy / 2, botY: y - sy / 2, codes, shortTag };
+        });
+
+        const baseAnchor = anchors.find((a) => a.isBase);
+        const deckY = baseAnchor ? baseAnchor.topY + 14 : -hh + 20;
+
+        const matchAnchor = (nodeLabel) => {
+          const txt = String(nodeLabel || "");
+          const codes = (txt.match(/\b[PC]\d{2}\b/gi) || []).map((c) => c.toUpperCase());
+          for (const c of codes) {
+            const hit = anchors.find((a) => a.codes.includes(c));
+            if (hit) return hit;
+          }
+          if (/pitcher|carafe|glass/i.test(txt)) return anchors.find((a) => /pitcher|carafe|glass/i.test(a.pr.label || ""));
+          if (/pump/i.test(txt)) return anchors.find((a) => /pump/i.test(a.pr.label || ""));
+          if (/valve|solenoid/i.test(txt)) return anchors.find((a) => /valve|solenoid/i.test(a.pr.label || ""));
+          if (/membrane/i.test(txt)) return anchors.find((a) => /membrane|1812/i.test(a.pr.label || ""));
+          if (/brick|supply|psu/i.test(txt)) return anchors.find((a) => /brick|supply|psu/i.test(a.pr.label || ""));
+          return null;
+        };
+
+        const project3D = (pt) => {
+          const r = rotPt(pt[0], pt[1], pt[2]);
+          return [cx + r[0] * scale, cy - r[1] * scale];
+        };
+
+        const draw3DCurve = (p0, pMid, p1, stroke, width, dashed, isTube) => {
+          const steps = 16;
+          const pts2D = [];
+          for (let i = 0; i <= steps; i++) {
+            const t = i / steps;
+            const omt = 1 - t;
+            const px = omt * omt * p0[0] + 2 * omt * t * pMid[0] + t * t * p1[0];
+            const py = omt * omt * p0[1] + 2 * omt * t * pMid[1] + t * t * p1[1];
+            const pz = omt * omt * p0[2] + 2 * omt * t * pMid[2] + t * t * p1[2];
+            pts2D.push(project3D([px, py, pz]));
+          }
+          ctx.save();
+          ctx.lineCap = "round";
+          ctx.lineJoin = "round";
+          if (dashed) ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = width;
+          ctx.beginPath();
+          pts2D.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
+          ctx.stroke();
+          if (isTube && !dashed) {
+            ctx.setLineDash([]);
+            ctx.strokeStyle = "rgba(255,255,255,0.48)";
+            ctx.lineWidth = Math.max(1, width * 0.28);
+            ctx.stroke();
+          }
+          // Midpoint directional arrow
+          const midIdx = Math.floor(steps * 0.56);
+          const a0 = pts2D[midIdx - 1], a1 = pts2D[midIdx];
+          const ang = Math.atan2(a1[1] - a0[1], a1[0] - a0[0]);
+          const head = isTube ? 7 : 5.5;
+          ctx.setLineDash([]);
+          ctx.fillStyle = stroke;
+          ctx.beginPath();
+          ctx.moveTo(a1[0], a1[1]);
+          ctx.lineTo(a1[0] - head * Math.cos(ang - 0.45), a1[1] - head * Math.sin(ang - 0.45));
+          ctx.lineTo(a1[0] - head * Math.cos(ang + 0.45), a1[1] - head * Math.sin(ang + 0.45));
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        };
+
+        // 1) Draw Electrical Power & Signal Wires cleanly along the lower bench plane
+        const seenElec = new Set();
+        ELEC_GRAPH.edges.forEach((e) => {
+          const a = matchAnchor(ELEC_GRAPH.nodes.get(e.from));
+          const b = matchAnchor(ELEC_GRAPH.nodes.get(e.to));
+          if (!a || !b || a.idx === b.idx) return;
+          const key = `${a.idx}->${b.idx}`;
+          if (seenElec.has(key)) return;
+          seenElec.add(key);
+          const sigText = e.label + " " + (ELEC_GRAPH.nodes.get(e.from) || "") + " " + (ELEC_GRAPH.nodes.get(e.to) || "");
+          const isSignal = /gpio|pwm|sensor|probe|level|tds|signal|i2c|spi|uart|encoder|switch/i.test(sigText)
+            && !/brick|supply|barrel|buck|regulator|mosfet/i.test(e.label);
+          const p0 = [a.x, Math.max(deckY, a.botY + 12), a.z];
+          const p1 = [b.x, Math.max(deckY, b.botY + 12), b.z];
+          const pMid = [(p0[0] + p1[0]) / 2, deckY + (isSignal ? 22 : 8), (p0[2] + p1[2]) / 2 + 18];
+          draw3DCurve(p0, pMid, p1, isSignal ? "#7c3aed" : "#dc2626", isSignal ? 2.0 : 2.6, isSignal, false);
+        });
+
+        // 2) Draw Fluid / Material Tubes arching smoothly between ports
+        const seenMat = new Set();
+        MAT_GRAPH.edges.forEach((e) => {
+          const fromLbl = MAT_GRAPH.nodes.get(e.from) || "";
+          const toLbl = MAT_GRAPH.nodes.get(e.to) || "";
+          const a = matchAnchor(fromLbl);
+          const b = matchAnchor(toLbl);
+          if (!a || !b || a.idx === b.idx) return;
+          const key = `${a.idx}->${b.idx}`;
+          if (seenMat.has(key)) return;
+          seenMat.add(key);
+          const isWaste = /reject|waste|brine|drain|exhaust/i.test(e.label + " " + toLbl);
+          const isClean = /clean|permeate|pure|cup|pitcher|carafe/i.test(e.label + " " + toLbl);
+          const stroke = isWaste ? "#d97706" : (isClean ? "#16a34a" : "#0284c7");
+          const aPortY = (a.pr.shape === "cylinder" && (a.pr.axis || "y") === "y") ? (isWaste ? a.botY + 24 : a.topY - 12) : a.y + 10;
+          const bPortY = (b.pr.shape === "cylinder" && (b.pr.axis || "y") === "y") ? b.topY - 10 : b.y + 10;
+          const p0 = [a.x, aPortY, a.z];
+          const p1 = [b.x, bPortY, b.z];
+          const archBoost = isWaste ? 16 : 38;
+          const pMid = [(p0[0] + p1[0]) / 2, Math.max(p0[1], p1[1]) + archBoost, (p0[2] + p1[2]) / 2];
+          draw3DCurve(p0, pMid, p1, stroke, 4.0, isWaste, true);
+        });
+
+        // 3) Draw crisp floating part-code badges on every mounted part
+        ctx.save();
+        ctx.font = "700 10px -apple-system, BlinkMacSystemFont, Inter, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        anchors.forEach((a) => {
+          if (a.isBase) return;
+          const [sx, sy] = project3D([a.x, a.topY + 12, a.z]);
+          const txt = a.shortTag;
+          const tw = ctx.measureText(txt).width + 12;
+          const th = 16;
+          ctx.fillStyle = "rgba(24,24,27,0.88)";
+          ctx.beginPath();
+          ctx.roundRect(sx - tw / 2, sy - th / 2, tw, th, 8);
+          ctx.fill();
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(txt, sx, sy + 0.5);
+        });
+        ctx.restore();
+      }
+
       // Clean non-overlapping outer dimension lines placed strictly outside silhouette
       if (explodeCurrent < 0.2 && isFinite(minX)) {
         ctx.save();
@@ -2288,7 +2655,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 
     const setViewerMode = (mode) => {
       viewMode = mode;
-      document.querySelectorAll("#viewer-controls .view-pill").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll("#viewer-controls .view-pill").forEach((b) => {
+        if (b.id !== "btn-connections") b.classList.remove("active");
+      });
       const btn = document.getElementById("btn-" + mode);
       if (btn) btn.classList.add("active");
       if (mode === "illustrated" && ASSETS.exploded_render) {
@@ -2328,6 +2697,19 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     document.getElementById("btn-exploded").addEventListener("click", () => setViewerMode("exploded"));
     document.getElementById("btn-xray").addEventListener("click", () => setViewerMode("xray"));
 
+    if (PRIMS.length > 0) {
+      const connBtn = document.getElementById("btn-connections");
+      if (connBtn) {
+        connBtn.style.display = "inline-block";
+        connBtn.addEventListener("click", () => {
+          showConnections = !showConnections;
+          connBtn.classList.toggle("active", showConnections);
+          connBtn.textContent = showConnections ? "Lines: ON" : "Lines: OFF";
+          draw3D();
+        });
+      }
+    }
+
     if (ASSETS.stl_mesh) {
       const meshBtn = document.getElementById("btn-mesh");
       meshBtn.style.display = "inline-block";
@@ -2359,7 +2741,16 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     const legendEl = document.getElementById("viewer-legend");
     if (PRIMS.length > 0 && legendEl) {
       legendEl.style.display = "flex";
-      legendEl.innerHTML = PRIMS.map((pr) => `
+      const lineKey = `
+        <div style="width:100%;display:flex;flex-wrap:wrap;justify-content:center;gap:10px 16px;padding-bottom:6px;margin-bottom:4px;border-bottom:1px solid var(--border);font-weight:600;">
+          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:3px;background:#0284c7;display:inline-block;border-radius:2px;"></span>Pressurized / feed tube</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:3px;background:#16a34a;display:inline-block;border-radius:2px;"></span>Clean output tube</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:0;border-top:2.5px dashed #d97706;display:inline-block;"></span>Waste / reject tube</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:2.5px;background:#dc2626;display:inline-block;border-radius:2px;"></span>Power wire</span>
+          <span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:18px;height:0;border-top:2px dashed #7c3aed;display:inline-block;"></span>Control signal wire</span>
+        </div>
+      `;
+      legendEl.innerHTML = lineKey + PRIMS.map((pr) => `
         <span style="display:inline-flex;align-items:center;gap:6px;">
           <span style="width:10px;height:10px;border-radius:999px;background:${esc(pr.color_hex || "#52525b")};border:1px solid rgba(24,24,27,0.28);display:inline-block;"></span>
           <span>${esc(pr.label)}</span>
