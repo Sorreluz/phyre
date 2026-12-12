@@ -269,6 +269,9 @@ class TestUniversalEngineeringKernel(unittest.TestCase):
             self.assertIn("btn-next-page", html_out)
             self.assertIn("btn-toggle-all-pages", html_out)
             self.assertIn("viewer-legend", html_out)
+            self.assertIn("how-overview-wrap", html_out)
+            self.assertIn("how-modules-grid", html_out)
+            self.assertIn("how-mod-jump", html_out)
 
             # 3. Retrospective audit must flag missing flow diagrams and unlinked 3D part codes
             from phyre.retrospective import audit_engine_gaps

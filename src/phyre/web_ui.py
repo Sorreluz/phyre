@@ -510,6 +510,162 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       justify-content: space-between;
       gap: 8px;
     }
+    .how-lead-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--ink);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+    .how-lead-kicker {
+      font-size: 0.7rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .how-lead-text {
+      margin: 0;
+      font-size: 0.9rem;
+      line-height: 1.55;
+      color: var(--ink);
+    }
+    .how-facts-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 760px) {
+      .how-facts-grid { grid-template-columns: 1fr; }
+    }
+    .how-fact-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .how-fact-label {
+      font-size: 0.7rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .how-fact-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.3;
+    }
+    .how-fact-body {
+      margin: 0;
+      font-size: 0.79rem;
+      color: var(--ink-2);
+      line-height: 1.45;
+    }
+    .how-state-chain {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px;
+      margin-top: 2px;
+    }
+    .how-state-pill {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--ink);
+    }
+    .how-state-pill.safe {
+      background: var(--green-bg);
+      border-color: #bbf7d0;
+      color: var(--green);
+    }
+    .how-modules-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 8px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 720px) {
+      .how-modules-grid { grid-template-columns: 1fr; }
+    }
+    .how-mod-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 11px;
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .how-mod-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .how-mod-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--ink);
+      margin: 0;
+    }
+    .how-mod-thumb {
+      width: 100%;
+      height: 126px;
+      object-fit: contain;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 4px;
+    }
+    .how-mod-desc {
+      margin: 0;
+      font-size: 0.8rem;
+      color: var(--ink-2);
+      line-height: 1.45;
+    }
+    .how-mod-parts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .how-mod-part-chip {
+      font-size: 0.71rem;
+      color: var(--ink-2);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 7px;
+    }
+    .how-mod-jump {
+      align-self: flex-start;
+      margin-top: auto;
+      padding: 4px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--ink);
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .how-mod-jump:hover {
+      border-color: var(--ink);
+      background: #ffffff;
+    }
     .flow-subhead:first-child { margin-top: 0; }
     .conn-grid {
       display: grid;
@@ -1280,16 +1436,24 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- PAGE 1: HOW THIS MACHINE WORKS (Two Clean Visual Flow Diagrams) -->
-      <section class="manual-page" id="how-it-works" data-page-label="How it works" style="display:none;">
+      <!-- PAGE 1: HOW THIS MACHINE WORKS (Plain-English Explainer + Building Blocks + Visual Flow Diagrams) -->
+      <section class="manual-page" id="how-it-works" data-page-label="How it works">
         <div class="page-head">
           <div class="page-title-wrap">
             <span class="step-badge step-badge-outline">→</span>
             <div>
               <h2 class="page-title">How this machine works &amp; connects</h2>
-              <p class="page-sub" id="how-it-works-sub">Follow both visual paths first — then turn the page for the exact part-by-part connections.</p>
+              <p class="page-sub" id="how-it-works-sub">Understand what powers this machine, what each building block does, and how everything connects — then flip forward to build it.</p>
             </div>
           </div>
+        </div>
+        <div id="how-overview-wrap"></div>
+        <div id="how-modules-block" style="display:none;">
+          <div class="flow-subhead">
+            <span id="how-modules-label">Inside the machine · Main building blocks</span>
+            <span>Click any block to jump to its build steps</span>
+          </div>
+          <div class="how-modules-grid" id="how-modules-grid"></div>
         </div>
         <div id="flow-material-block" style="display:none;">
           <div class="flow-subhead">
@@ -2163,6 +2327,167 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       const step2El = document.getElementById("step-2");
       if (step2El) step2El.style.display = "none";
     }
+
+    // PAGE 1: Plain-English + Visual Product Explainer ("How it works" — understand the machine before building)
+    (() => {
+      const overviewWrap = document.getElementById("how-overview-wrap");
+      const modsBlock = document.getElementById("how-modules-block");
+      const modsGrid = document.getElementById("how-modules-grid");
+      if (!overviewWrap) return;
+
+      const ue = (ps && ps.universal_engineering) || {};
+      const et = ue.electrical_and_thermal || {};
+      const tr = ue.electrical_transients || {};
+      const iso = ue.isolation_and_emc || {};
+      const codeToItem = new Map();
+      bomItems.forEach((b) => {
+        const c = assignedCode.get(b.item);
+        if (c) codeToItem.set(c.toUpperCase(), b);
+      });
+
+      // 1. Plain-English overview narrative synthesized from category, power, subsystems, and modules
+      const powerPart = bomItems.find((b) =>
+        /power|adapter|brick|supply|battery|lithium|lipo|psu/i.test(b.item + " " + b.subsystem)
+      );
+      const controllerPart = bomItems.find((b) =>
+        /esp32|stm32|arduino|microcontroller|controller|control board|pcba/i.test(b.item + " " + b.specification)
+      );
+      const coreMods = mods.filter((m) => !m.is_final_integration);
+      const subList = Array.isArray(P.subsystems) ? P.subsystems : [];
+      const blockCount = coreMods.length || subList.length;
+
+      const powerTitle = iso.mains_architecture === "external_low_voltage_brick"
+        ? `External ${et.bus_voltage_v ? et.bus_voltage_v + "-volt" : "low-voltage"} wall adapter`
+        : iso.mains_architecture === "battery_powered"
+        ? `Rechargeable battery pack${tr.battery_wh ? " (" + tr.battery_wh + " watt-hours)" : ""}`
+        : iso.mains_architecture === "internal_mains_ac"
+        ? "Internal wall power supply"
+        : `${et.bus_voltage_v ? et.bus_voltage_v + "-volt direct current" : "Low-voltage electrical power"}`;
+
+      const powerDetails = [];
+      if (powerPart) powerDetails.push(powerPart.item + (powerPart.specification ? ` (${clip(powerPart.specification, 120)})` : ""));
+      if (et.active_load_watts > 0 && et.estimated_bus_current_a > 0) {
+        powerDetails.push(`Active draw: ~${et.active_load_watts} watts (${et.estimated_bus_current_a} amps).`);
+      }
+      if (tr.estimated_runtime_min != null) {
+        powerDetails.push(`Estimated runtime: ~${tr.estimated_runtime_min} minutes per charge.`);
+      }
+      if (iso.mains_architecture === "external_low_voltage_brick") {
+        powerDetails.push("High wall voltage stays safely sealed outside the machine.");
+      }
+
+      const leadParts = [];
+      const prodName = P.target_product_name || P.project_name || "This machine";
+      const catClean = (P.category || "physical hardware system").trim();
+      leadParts.push(`${prodName} is a ${catClean} built from ${blockCount ? blockCount + " main functional blocks" : bomItems.length + " core parts"}.`);
+      if (P.design_language) {
+        leadParts.push(`Architecture: ${P.design_language}.`);
+      } else if (subList.length) {
+        leadParts.push(
+          subList.slice(0, 2).map((s) => `${s.subsystem}: ${s.synthesized_approach}`).join(" · ") + "."
+        );
+      }
+      if (controllerPart) {
+        leadParts.push(`A dedicated controller (${controllerPart.item}) coordinates every actuator and safety cutoff, while high-current loads stay isolated on their own power path.`);
+      }
+
+      // 2. Operating sequence pills from firmware_state_machine
+      const rawStates = Array.isArray(P.firmware_state_machine) ? P.firmware_state_machine : [];
+      const statePillsHtml = rawStates.length
+        ? `<div class="how-state-chain">${rawStates.slice(0, 6).map((s, idx) => {
+            const nameRaw = String(s).split(":")[0].trim().replace(/_/g, " ");
+            const nice = nameRaw.charAt(0).toUpperCase() + nameRaw.slice(1).toLowerCase();
+            const isSafe = /fault|lockout|shutoff|stop|safe|kill|cut/i.test(nameRaw);
+            return `${idx > 0 ? `<span style="color:var(--muted);font-size:0.72rem;">→</span>` : ""}<span class="how-state-pill ${isSafe ? "safe" : ""}" title="${esc(s)}">${esc(nice)}</span>`;
+          }).join("")}</div>`
+        : "";
+      const stateSummaryText = rawStates.length
+        ? rawStates.slice(0, 3).map((s) => clip(String(s).replace(/^[A-Z0-9_ ]+:\s*/, ""), 110)).join(" ")
+        : "Direct manual or continuous mechanical operation with no software loop required.";
+
+      // 3. Top governing physics limits
+      const limits = Array.isArray(P.physics_limits) ? P.physics_limits : [];
+      const physText = limits.length
+        ? limits.slice(0, 2).map((l) => clip(l, 160)).join(" · ")
+        : "Verified automatically against energy balance, thermal equilibrium, structural stiffness, and fluid/mechanical limits.";
+
+      overviewWrap.innerHTML = `
+        <div class="how-lead-card">
+          <div class="how-lead-kicker">Plain-English Overview · Understand before you build</div>
+          <p class="how-lead-text">${esc(leadParts.join(" "))}</p>
+        </div>
+        <div class="how-facts-grid">
+          <div class="how-fact-card">
+            <div class="how-fact-label">Powered by</div>
+            <div class="how-fact-title">${esc(powerTitle)}</div>
+            <p class="how-fact-body">${esc(powerDetails.join(" ") || "Low-voltage regulated power architecture.")}</p>
+          </div>
+          <div class="how-fact-card">
+            <div class="how-fact-label">How it runs</div>
+            <div class="how-fact-title">${rawStates.length ? `${rawStates.length} operating stages` : "Direct electromechanical drive"}</div>
+            ${statePillsHtml}
+            <p class="how-fact-body">${esc(stateSummaryText)}</p>
+          </div>
+          <div class="how-fact-card">
+            <div class="how-fact-label">Governing science (${ue.laws_evaluated || 19} laws checked)</div>
+            <div class="how-fact-title">${ps.passed ? "Verified from first principles" : "Engineering limits highlighted"}</div>
+            <p class="how-fact-body">${esc(physText)}</p>
+          </div>
+        </div>
+      `;
+
+      // 4. Inside the Machine: Visual + Text Building Block Cards
+      const modAssets = ASSETS.modules || {};
+      if (coreMods.length && modsBlock && modsGrid) {
+        document.getElementById("how-modules-label").textContent =
+          `Inside the machine · ${coreMods.length} main building blocks`;
+        modsGrid.innerHTML = coreMods.map((m) => {
+          const mid = String(m.module_id || "").toUpperCase();
+          const thumb = modAssets[mid];
+          const partsChips = (m.parts_used || []).slice(0, 5).map((tok) => {
+            const code = tok.split(/\s+/)[0].toUpperCase();
+            const item = codeToItem.get(code);
+            return `<span class="how-mod-part-chip"><strong>${esc(code)}</strong>${item ? " " + esc(clip(item.item, 28)) : ""}</span>`;
+          }).join("");
+          const stepBrief = (m.steps || []).slice(0, 2).map((st) => st.title).filter(Boolean).join(" → ");
+          const desc = m.outcome_label
+            ? `${m.outcome_label}${stepBrief ? " — " + stepBrief + "." : "."}`
+            : (stepBrief || "Standalone functional subassembly.");
+          return `
+            <div class="how-mod-card">
+              <div class="how-mod-head">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+                  <span class="mod-id-pill" style="height:22px;font-size:0.72rem;">${esc(m.module_id)}</span>
+                  <h3 class="how-mod-title">${esc(m.title)}</h3>
+                </div>
+                <span style="font-size:0.72rem;color:var(--muted);white-space:nowrap;">~${m.estimated_minutes || 15} min</span>
+              </div>
+              ${thumb ? `<img class="how-mod-thumb" src="${esc(thumb)}" alt="Visual illustration of ${esc(m.title)}" />` : ""}
+              <p class="how-mod-desc">${esc(desc)}</p>
+              ${partsChips ? `<div class="how-mod-parts">${partsChips}</div>` : ""}
+              <button type="button" class="how-mod-jump" data-jump-target="mod-${esc(m.module_id)}">See how to build ${esc(m.module_id)} →</button>
+            </div>
+          `;
+        }).join("");
+        modsBlock.style.display = "block";
+      } else if (subList.length && modsBlock && modsGrid) {
+        document.getElementById("how-modules-label").textContent =
+          `Inside the machine · ${subList.length} core subsystems`;
+        modsGrid.innerHTML = subList.map((s, idx) => `
+          <div class="how-mod-card">
+            <div class="how-mod-head">
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="mod-id-pill" style="height:22px;font-size:0.72rem;">S${idx + 1}</span>
+                <h3 class="how-mod-title">${esc(s.subsystem)}</h3>
+              </div>
+            </div>
+            <p class="how-mod-desc">${esc(s.synthesized_approach)}</p>
+            ${s.winner_product ? `<div class="how-mod-parts"><span class="how-mod-part-chip">Benchmark reference: ${esc(s.winner_product)}</span></div>` : ""}
+          </div>
+        `).join("");
+        modsBlock.style.display = "block";
+      }
+    })();
 
     // Detect geometry archetype from category & parts list
     const allBomText = bomItems.map((b) => b.item + " " + b.specification + " " + b.subsystem).join(" ");
@@ -3650,6 +3975,22 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       toggleAllBtn.addEventListener("click", () => {
         bookletMode = !bookletMode;
         renderBooklet(false);
+      });
+
+      // Allow "See how to build M1 ->" buttons on Page 1 to jump straight to that module's booklet page
+      manualEl.querySelectorAll(".how-mod-jump").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const targetId = btn.getAttribute("data-jump-target");
+          const targetIdx = pages.findIndex((sec) => sec.id === targetId);
+          if (targetIdx >= 0) {
+            if (bookletMode) {
+              curIdx = targetIdx;
+              renderBooklet(true);
+            } else {
+              pages[targetIdx].scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          }
+        });
       });
 
       document.addEventListener("keydown", (e) => {
