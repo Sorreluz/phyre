@@ -24,10 +24,13 @@ def detect_agent_configs(home: Path | None = None) -> list[dict[str, Any]]:
     """Detect known local AI coding agent JSON MCP configuration files."""
     base = home or Path.home()
     candidates = [
-        ("antigravity", base / ".gemini" / "antigravity" / "mcp_config.json"),
+        ("antigravity", base / ".gemini" / "config" / "mcp_config.json"),
         ("claude-code", base / ".claude.json"),
         ("cursor", base / ".cursor" / "mcp.json"),
     ]
+    legacy_agy = base / ".gemini" / "antigravity" / "mcp_config.json"
+    if legacy_agy.exists():
+        candidates.insert(1, ("antigravity-legacy", legacy_agy))
     detected: list[dict[str, Any]] = []
     for client, cfg_path in candidates:
         detected.append(
@@ -39,6 +42,37 @@ def detect_agent_configs(home: Path | None = None) -> list[dict[str, Any]]:
             }
         )
     return detected
+
+
+def load_bundled_skill_markdown() -> str:
+    """Return the bundled PhyRE SKILL.md instructions shipped inside the package."""
+    pkg_skill = Path(__file__).resolve().parent / "data" / "SKILL.md"
+    if pkg_skill.is_file():
+        return pkg_skill.read_text(encoding="utf-8")
+    repo_skill = Path(__file__).resolve().parents[2] / ".agents" / "skills" / "phyre" / "SKILL.md"
+    if repo_skill.is_file():
+        return repo_skill.read_text(encoding="utf-8")
+    return ""
+
+
+def install_antigravity_skill(home: Path | None = None, apply: bool = False) -> dict[str, Any]:
+    """Preview or install the PhyRE global skill into ~/.gemini/config/skills/phyre/SKILL.md."""
+    base = home or Path.home()
+    target = base / ".gemini" / "config" / "skills" / "phyre" / "SKILL.md"
+    content = load_bundled_skill_markdown()
+    if not content:
+        return {"path": str(target), "mode": "skipped", "reason": "Bundled SKILL.md not found"}
+    already_synced = target.is_file() and target.read_text(encoding="utf-8") == content
+    wrote = False
+    if apply and not already_synced:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        wrote = True
+    return {
+        "path": str(target),
+        "mode": "applied" if wrote else ("unchanged" if (apply and already_synced) else "dry_run"),
+        "already_synced": already_synced,
+    }
 
 
 def apply_mcp_config_to_file(

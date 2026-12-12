@@ -24,6 +24,7 @@ from .setup_agent import (
     apply_mcp_config_to_file,
     build_mcp_server_entry,
     detect_agent_configs,
+    install_antigravity_skill,
 )
 from .web_ui import export_dashboard_html, serve_dashboard
 
@@ -255,9 +256,15 @@ def _cmd_setup(args: argparse.Namespace) -> int:
     applicable = [d for d in targets if d["exists"] or d["parent_exists"]]
     results = [apply_mcp_config_to_file(d["path"], apply=args.apply) for d in applicable]
 
+    skill_action = None
+    agy_applicable = any(d["client"] == "antigravity" for d in applicable)
+    if agy_applicable:
+        skill_action = install_antigravity_skill(apply=args.apply)
+
     payload = {
         "detected": detected,
         "actions": results,
+        "skill_action": skill_action,
         "fallback_entry": {"mcpServers": {"phyre": build_mcp_server_entry()}},
     }
     if args.json:
@@ -279,8 +286,10 @@ def _cmd_setup(args: argparse.Namespace) -> int:
         print(f"  [{r['mode']}] {r['path']}")
         if r["backup_path"]:
             print(f"           backup: {r['backup_path']}")
+    if skill_action:
+        print(f"  [{skill_action['mode']}] {skill_action['path']} (global Antigravity skill)")
     if not args.apply:
-        print("\nDry-run only. Pass --apply to write MCP config (creates timestamped .bak backups).")
+        print("\nDry-run only. Pass --apply to write MCP config & install skill (creates timestamped .bak backups).")
     return 0
 
 

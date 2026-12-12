@@ -49,3 +49,6 @@ phyre-hw = "phyre.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+phyre = ["data/SKILL.md"]

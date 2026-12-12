@@ -10,7 +10,12 @@ import unittest
 from pathlib import Path
 
 from phyre.cli import main as cli_main
-from phyre.setup_agent import apply_mcp_config_to_file, detect_agent_configs
+from phyre.setup_agent import (
+    apply_mcp_config_to_file,
+    detect_agent_configs,
+    install_antigravity_skill,
+    load_bundled_skill_markdown,
+)
 
 
 class TestSetupAndManifests(unittest.TestCase):
@@ -18,12 +23,19 @@ class TestSetupAndManifests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         for rel in (
             ".agents/skills/phyre/SKILL.md",
+            "src/phyre/data/SKILL.md",
             "AGENTS.md",
             "DISCLAIMER.md",
             "SECURITY.md",
             "CHANGELOG.md",
         ):
             self.assertTrue((root / rel).is_file(), f"Missing {rel}")
+
+        # Keep bundled wheel SKILL.md strictly synced with repo skill
+        self.assertEqual(
+            (root / ".agents/skills/phyre/SKILL.md").read_text(encoding="utf-8"),
+            load_bundled_skill_markdown(),
+        )
 
         for json_rel in (
             "mcp.json",
@@ -64,12 +76,26 @@ class TestSetupAndManifests(unittest.TestCase):
     def test_detect_agent_configs_with_synthetic_home(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
+            (home / ".gemini" / "config").mkdir(parents=True)
+            (home / ".gemini" / "config" / "mcp_config.json").write_text("", encoding="utf-8")
             (home / ".cursor").mkdir(parents=True)
             (home / ".cursor" / "mcp.json").write_text("{}", encoding="utf-8")
 
             detected = {d["client"]: d for d in detect_agent_configs(home=home)}
+            self.assertTrue(detected["antigravity"]["exists"])
+            self.assertTrue(detected["antigravity"]["path"].endswith(".gemini/config/mcp_config.json"))
             self.assertTrue(detected["cursor"]["exists"])
             self.assertFalse(detected["claude-code"]["exists"])
+
+            # Verify global Antigravity skill dry-run + apply installation
+            dry_skill = install_antigravity_skill(home=home, apply=False)
+            self.assertEqual(dry_skill["mode"], "dry_run")
+            self.assertFalse(Path(dry_skill["path"]).exists())
+
+            applied_skill = install_antigravity_skill(home=home, apply=True)
+            self.assertEqual(applied_skill["mode"], "applied")
+            self.assertTrue(Path(applied_skill["path"]).is_file())
+            self.assertIn("phyre_analyze_project", Path(applied_skill["path"]).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
