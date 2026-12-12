@@ -515,21 +515,152 @@ def evaluate_fmea_and_dfma(project: PhysicalProject) -> tuple[list[dict[str, Any
     }
 
 
+_HOLLOW_SHELL_RE = re.compile(
+    r"\b(outer shell|enclosure shell|cabinet|shroud|cover shell|acrylic cover|protective hood)\b",
+    re.IGNORECASE,
+)
+
+
+def primitive_aabb(prim: Any) -> tuple[float, float, float, float, float, float]:
+    """Return world-space axis-aligned bounding box (xmin, xmax, ymin, ymax, zmin, zmax) in mm."""
+    shape = str(getattr(prim, "shape", "box") or "box").lower()
+    cx = float(getattr(prim, "x_mm", 0.0) or 0.0)
+    cy = float(getattr(prim, "y_mm", 0.0) or 0.0)
+    cz = float(getattr(prim, "z_mm", 0.0) or 0.0)
+    sx = max(0.0, float(getattr(prim, "sx_mm", 0.0) or 0.0))
+    sy = max(0.0, float(getattr(prim, "sy_mm", 0.0) or 0.0))
+    sz = max(0.0, float(getattr(prim, "sz_mm", 0.0) or 0.0))
+    axis = str(getattr(prim, "axis", "y") or "y").lower()
+    tilt_deg = float(getattr(prim, "tilt_x_deg", 0.0) or 0.0)
+
+    if shape == "cylinder":
+        r = sx / 2.0
+        half_len = sy / 2.0
+        if axis == "x":
+            hx, hy, hz = half_len, r, r
+        elif axis == "z":
+            hx, hy, hz = r, r, half_len
+        else:
+            hx, hy, hz = r, half_len, r
+    else:
+        hx, hy, hz = sx / 2.0, sy / 2.0, sz / 2.0
+
+    if abs(tilt_deg) > 1e-6:
+        rad = math.radians(tilt_deg)
+        ct, st = math.cos(rad), math.sin(rad)
+        ys: list[float] = []
+        zs: list[float] = []
+        for dy in (-hy, hy):
+            for dz in (-hz, hz):
+                ys.append(dy * ct + dz * st)
+                zs.append(-dy * st + dz * ct)
+        return (cx - hx, cx + hx, cy + min(ys), cy + max(ys), cz + min(zs), cz + max(zs))
+
+    return (cx - hx, cx + hx, cy - hy, cy + hy, cz - hz, cz + hz)
+
+
+def _parallel_cylinders_clear(a: Any, b: Any, tolerance_mm: float) -> bool:
+    """Return True when two un-tilted parallel cylinders have radial clearance despite AABB corner overlap."""
+    if str(getattr(a, "shape", "")).lower() != "cylinder" or str(getattr(b, "shape", "")).lower() != "cylinder":
+        return False
+    ax_a = str(getattr(a, "axis", "y") or "y").lower()
+    ax_b = str(getattr(b, "axis", "y") or "y").lower()
+    if ax_a != ax_b:
+        return False
+    if abs(float(getattr(a, "tilt_x_deg", 0.0) or 0.0)) > 1e-6 or abs(float(getattr(b, "tilt_x_deg", 0.0) or 0.0)) > 1e-6:
+        return False
+    ra = float(getattr(a, "sx_mm", 0.0) or 0.0) / 2.0
+    rb = float(getattr(b, "sx_mm", 0.0) or 0.0) / 2.0
+    dx = float(getattr(a, "x_mm", 0.0) or 0.0) - float(getattr(b, "x_mm", 0.0) or 0.0)
+    dy = float(getattr(a, "y_mm", 0.0) or 0.0) - float(getattr(b, "y_mm", 0.0) or 0.0)
+    dz = float(getattr(a, "z_mm", 0.0) or 0.0) - float(getattr(b, "z_mm", 0.0) or 0.0)
+    if ax_a == "y":
+        dist = math.hypot(dx, dz)
+    elif ax_a == "x":
+        dist = math.hypot(dy, dz)
+    else:
+        dist = math.hypot(dx, dy)
+    return dist >= (ra + rb - tolerance_mm)
+
+
+def evaluate_primitive_collisions(
+    project: PhysicalProject,
+    tolerance_mm: float = 1.5,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Enforce rigid-body non-interpenetration across all solid 3D geometry primitives."""
+    prims = getattr(project, "geometry_primitives", None) or []
+    issues: list[dict[str, Any]] = []
+    collisions: list[dict[str, Any]] = []
+    solid_prims = [
+        p
+        for p in prims
+        if float(getattr(p, "alpha", 1.0) or 1.0) >= 0.75
+        and not _HOLLOW_SHELL_RE.search(str(getattr(p, "label", "")))
+    ]
+    aabbs = [primitive_aabb(p) for p in solid_prims]
+
+    for i in range(len(solid_prims)):
+        ax0, ax1, ay0, ay1, az0, az1 = aabbs[i]
+        la = str(getattr(solid_prims[i], "label", f"Primitive {i}"))
+        codes_a = {c.upper() for c in re.findall(r"\b[PC]\d{2}\b", la, flags=re.IGNORECASE)}
+        for j in range(i + 1, len(solid_prims)):
+            bx0, bx1, by0, by1, bz0, bz1 = aabbs[j]
+            ox = min(ax1, bx1) - max(ax0, bx0)
+            oy = min(ay1, by1) - max(ay0, by0)
+            oz = min(az1, bz1) - max(az0, bz0)
+            if ox > tolerance_mm and oy > tolerance_mm and oz > tolerance_mm:
+                if _parallel_cylinders_clear(solid_prims[i], solid_prims[j], tolerance_mm):
+                    continue
+                lb = str(getattr(solid_prims[j], "label", f"Primitive {j}"))
+                codes_b = {c.upper() for c in re.findall(r"\b[PC]\d{2}\b", lb, flags=re.IGNORECASE)}
+                # Multi-primitive boolean union of one single custom fabricated part (e.g., C02 + C02) is not a collision
+                if len(codes_a) == 1 and codes_a == codes_b and next(iter(codes_a)).startswith("C"):
+                    continue
+                collisions.append(
+                    {
+                        "part_a": la,
+                        "part_b": lb,
+                        "overlap_mm": [round(ox, 1), round(oy, 1), round(oz, 1)],
+                    }
+                )
+                issues.append(
+                    {
+                        "check": "primitive_3d_collision",
+                        "severity": "ERROR",
+                        "component": f"{la} <-> {lb}",
+                        "message": (
+                            f"3D solid collision between '{la}' and '{lb}' "
+                            f"(overlap {ox:.1f} x {oy:.1f} x {oz:.1f} mm > {tolerance_mm:.1f} mm flush tolerance). "
+                            "Reposition one part or adjust clearances before generating visuals or cutting hardware."
+                        ),
+                    }
+                )
+
+    return issues, {
+        "primitives_checked": len(solid_prims),
+        "collision_count": len(collisions),
+        "tolerance_mm": tolerance_mm,
+        "collisions": collisions,
+    }
+
+
 def run_universal_engineering_checks(project: PhysicalProject) -> dict[str, Any]:
     """Run all domain-independent engineering, math, and physics laws on a project."""
     elec_issues, elec_metrics = evaluate_electrical_and_thermal(project)
     rot_issues, rot_checks = evaluate_rotational_mechanics(project)
     pack_issues, pack_metrics = evaluate_packing_and_tolerances(project)
+    coll_issues, coll_metrics = evaluate_primitive_collisions(project)
     ic_issues, ic_summaries = evaluate_interface_contracts(project)
     fmea_issues, fmea_metrics = evaluate_fmea_and_dfma(project)
 
-    all_issues = elec_issues + rot_issues + pack_issues + ic_issues + fmea_issues
+    all_issues = elec_issues + rot_issues + pack_issues + coll_issues + ic_issues + fmea_issues
     return {
         "passed": not any(i["severity"] == "ERROR" for i in all_issues),
         "issues": all_issues,
         "electrical_and_thermal": elec_metrics,
         "rotational_mechanics": rot_checks,
         "packing_and_tolerances": pack_metrics,
+        "primitive_collisions": coll_metrics,
         "interface_contracts": ic_summaries,
         "fmea_and_dfma": fmea_metrics,
     }

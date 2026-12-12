@@ -291,6 +291,36 @@ class TestUniversalEngineeringKernel(unittest.TestCase):
             gap_ids_linked = {g["id"] for g in audit_engine_gaps(reloaded)["gaps"]}
             self.assertNotIn("unlinked_3d_connection_codes", gap_ids_linked)
 
+    def test_primitive_3d_collision_detection(self) -> None:
+        from phyre.engineering import evaluate_primitive_collisions
+        from phyre.models import SolidPrimitive
+
+        proj = make_synthetic_complete_project()
+        proj.geometry_primitives = [
+            SolidPrimitive(label="Open Baseplate", shape="box", x_mm=0, y_mm=-100, z_mm=0, sx_mm=300, sy_mm=10, sz_mm=200),
+            # Flush on top of baseplate (bottom = -95 == baseplate top -95 -> 0 mm overlap, must PASS)
+            SolidPrimitive(label="P01 Pump", shape="box", x_mm=-50, y_mm=-75, z_mm=0, sx_mm=60, sy_mm=40, sz_mm=60),
+            # Translucent glass shroud around pump (alpha 0.45 -> must NOT trigger solid collision)
+            SolidPrimitive(label="Glass Cover", shape="box", x_mm=-50, y_mm=-75, z_mm=0, sx_mm=80, sy_mm=60, sz_mm=80, alpha=0.45),
+            # Two boolean-union panels belonging to ONE custom fabricated part C02 -> must NOT self-collide
+            SolidPrimitive(label="Left Wall (C02)", shape="box", x_mm=100, y_mm=0, z_mm=0, sx_mm=10, sy_mm=100, sz_mm=80),
+            SolidPrimitive(label="Top Flange (C02)", shape="box", x_mm=100, y_mm=48, z_mm=0, sx_mm=40, sy_mm=10, sz_mm=80),
+        ]
+        issues, metrics = evaluate_primitive_collisions(proj)
+        self.assertEqual(metrics["collision_count"], 0, issues)
+        self.assertEqual(issues, [])
+
+        # Add a second solid part crashing straight through P01 Pump -> MUST trigger hard ERROR
+        proj.geometry_primitives.append(
+            SolidPrimitive(label="P02 Valve", shape="box", x_mm=-35, y_mm=-75, z_mm=5, sx_mm=40, sy_mm=30, sz_mm=40)
+        )
+        issues2, metrics2 = evaluate_primitive_collisions(proj)
+        self.assertEqual(metrics2["collision_count"], 1)
+        self.assertEqual(issues2[0]["check"], "primitive_3d_collision")
+        self.assertEqual(issues2[0]["severity"], "ERROR")
+        self.assertIn("P01 Pump", issues2[0]["message"])
+        self.assertIn("P02 Valve", issues2[0]["message"])
+
 
 if __name__ == "__main__":
     unittest.main()
