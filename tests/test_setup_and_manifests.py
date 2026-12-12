@@ -12,6 +12,7 @@ from pathlib import Path
 from phyre.cli import main as cli_main
 from phyre.setup_agent import (
     apply_mcp_config_to_file,
+    apply_mcp_config_to_toml_file,
     detect_agent_configs,
     install_agent_skills,
     install_antigravity_skill,
@@ -28,6 +29,7 @@ class TestSetupAndManifests(unittest.TestCase):
             "src/phyre/data/SKILL.md",
             "plugins/phyre/skills/phyre/SKILL.md",
             "plugins/phyre/assets/logo.svg",
+            ".codex/config.toml",
             "AGENTS.md",
             "DISCLAIMER.md",
             "SECURITY.md",
@@ -129,6 +131,28 @@ class TestSetupAndManifests(unittest.TestCase):
             # Re-running Antigravity helper reports unchanged
             synced_agy = install_antigravity_skill(home=home, apply=True)
             self.assertEqual(synced_agy["mode"], "unchanged")
+
+            # Verify OpenAI Codex / ChatGPT Desktop TOML dry-run, apply, backup, and idempotency
+            codex_toml = home / ".codex" / "config.toml"
+            codex_toml.write_text('model = "gpt-5"\n\n[mcp_servers.other]\ncommand = "echo"\n', encoding="utf-8")
+            dry_toml = apply_mcp_config_to_toml_file(codex_toml, apply=False)
+            self.assertEqual(dry_toml["mode"], "dry_run")
+            self.assertNotIn("[mcp_servers.phyre]", codex_toml.read_text(encoding="utf-8"))
+
+            app_toml = apply_mcp_config_to_toml_file(codex_toml, apply=True)
+            self.assertEqual(app_toml["mode"], "applied")
+            self.assertTrue(Path(app_toml["backup_path"]).is_file())
+            txt = codex_toml.read_text(encoding="utf-8")
+            self.assertIn('model = "gpt-5"', txt)
+            self.assertIn("[mcp_servers.other]", txt)
+            self.assertIn("[mcp_servers.phyre]", txt)
+            self.assertIn("[mcp_servers.phyre.env]", txt)
+            self.assertEqual(txt.count("[mcp_servers.phyre]"), 1)
+
+            # Re-applying must remain idempotent with no duplicate sections
+            reapp_toml = apply_mcp_config_to_toml_file(codex_toml, apply=True)
+            self.assertTrue(reapp_toml["already_configured"])
+            self.assertEqual(codex_toml.read_text(encoding="utf-8").count("[mcp_servers.phyre]"), 1)
 
             # Verify CLI symlinking into ~/.local/bin
             fake_bin = home / "venv" / "bin"

@@ -1,0 +1,7 @@
+[mcp_servers.phyre]
+command = "python3"
+args = ["-m", "phyre", "mcp"]
+enabled = true
+
+[mcp_servers.phyre.env]
+PYTHONPATH = "src"

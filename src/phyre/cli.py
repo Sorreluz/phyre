@@ -22,6 +22,7 @@ from .prompts import STAGE_PROMPTS, get_prompt_text
 from .retrospective import run_retrospective
 from .setup_agent import (
     apply_mcp_config_to_file,
+    apply_mcp_config_to_toml_file,
     build_mcp_server_entry,
     detect_agent_configs,
     install_agent_skills,
@@ -238,7 +239,12 @@ def _cmd_setup_agent(args: argparse.Namespace) -> int:
 
 def _cmd_setup(args: argparse.Namespace) -> int:
     if args.target_file:
-        result = apply_mcp_config_to_file(args.target_file, apply=args.apply)
+        is_toml = str(args.target_file).lower().endswith(".toml")
+        result = (
+            apply_mcp_config_to_toml_file(args.target_file, apply=args.apply)
+            if is_toml
+            else apply_mcp_config_to_file(args.target_file, apply=args.apply)
+        )
         if args.json:
             _print_json(result)
             return 0
@@ -250,14 +256,22 @@ def _cmd_setup(args: argparse.Namespace) -> int:
             _print_json(result["entry"])
         return 0
 
+    client_filter = "codex" if args.client == "chatgpt" else args.client
     detected = detect_agent_configs()
     targets = [
-        d for d in detected if (args.client == "all" or d["client"] == args.client)
+        d for d in detected if (client_filter == "all" or d["client"] == client_filter)
     ]
     applicable = [d for d in targets if d["exists"] or d["parent_exists"]]
-    results = [apply_mcp_config_to_file(d["path"], apply=args.apply) for d in applicable]
+    results = [
+        (
+            apply_mcp_config_to_toml_file(d["path"], apply=args.apply)
+            if d.get("format") == "toml"
+            else apply_mcp_config_to_file(d["path"], apply=args.apply)
+        )
+        for d in applicable
+    ]
 
-    skill_actions = install_agent_skills(apply=args.apply, client_filter=args.client)
+    skill_actions = install_agent_skills(apply=args.apply, client_filter=client_filter)
     cli_links = link_cli_binaries(apply=args.apply)
 
     payload = {
@@ -467,7 +481,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pr.set_defaults(func=_cmd_prompt)
 
     p_setup_new = sub.add_parser("setup", help="Auto-detect and configure PhyRE MCP in installed coding agents (dry-run by default)")
-    p_setup_new.add_argument("--client", default="all", choices=["all", "antigravity", "claude-code", "cursor", "codex", "windsurf"], help="Target agent client")
+    p_setup_new.add_argument("--client", default="all", choices=["all", "antigravity", "claude-code", "codex", "chatgpt", "cursor", "windsurf"], help="Target agent client (chatgpt aliases codex)")
     p_setup_new.add_argument("--target-file", default="", help="Explicit JSON config file path")
     p_setup_new.add_argument("--apply", action="store_true", help="Write changes (creates timestamped .bak backup)")
     p_setup_new.add_argument("--json", action="store_true")

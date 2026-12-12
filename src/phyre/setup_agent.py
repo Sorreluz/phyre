@@ -21,23 +21,25 @@ def build_mcp_server_entry(python_executable: str | None = None) -> dict[str, An
 
 
 def detect_agent_configs(home: Path | None = None) -> list[dict[str, Any]]:
-    """Detect known local AI coding agent JSON MCP configuration files."""
+    """Detect known local AI coding agent MCP configuration files (JSON and OpenAI Codex/ChatGPT TOML)."""
     base = home or Path.home()
     candidates = [
-        ("antigravity", base / ".gemini" / "config" / "mcp_config.json"),
-        ("claude-code", base / ".claude.json"),
-        ("cursor", base / ".cursor" / "mcp.json"),
-        ("windsurf", base / ".codeium" / "windsurf" / "mcp_config.json"),
+        ("antigravity", base / ".gemini" / "config" / "mcp_config.json", "json"),
+        ("claude-code", base / ".claude.json", "json"),
+        ("codex", base / ".codex" / "config.toml", "toml"),
+        ("cursor", base / ".cursor" / "mcp.json", "json"),
+        ("windsurf", base / ".codeium" / "windsurf" / "mcp_config.json", "json"),
     ]
     legacy_agy = base / ".gemini" / "antigravity" / "mcp_config.json"
     if legacy_agy.exists():
-        candidates.insert(1, ("antigravity-legacy", legacy_agy))
+        candidates.insert(1, ("antigravity-legacy", legacy_agy, "json"))
     detected: list[dict[str, Any]] = []
-    for client, cfg_path in candidates:
+    for client, cfg_path, fmt in candidates:
         detected.append(
             {
                 "client": client,
                 "path": str(cfg_path),
+                "format": fmt,
                 "exists": cfg_path.exists(),
                 "parent_exists": cfg_path.parent.exists(),
             }
@@ -147,6 +149,72 @@ def link_cli_binaries(
         else:
             results.append({"command": cmd, "path": str(dest), "target": str(src), "mode": "dry_run"})
     return results
+
+
+def build_codex_toml_block(python_executable: str | None = None) -> str:
+    """Build the canonical OpenAI Codex / ChatGPT Desktop TOML block for PhyRE MCP."""
+    entry = build_mcp_server_entry(python_executable=python_executable)
+    cmd = json.dumps(entry["command"])
+    args_str = ", ".join(json.dumps(a) for a in entry["args"])
+    pypath = json.dumps(entry["env"]["PYTHONPATH"])
+    return (
+        "[mcp_servers.phyre]\n"
+        f"command = {cmd}\n"
+        f"args = [{args_str}]\n"
+        "enabled = true\n\n"
+        "[mcp_servers.phyre.env]\n"
+        f"PYTHONPATH = {pypath}\n"
+    )
+
+
+def apply_mcp_config_to_toml_file(
+    config_path: str | Path,
+    apply: bool = False,
+    python_executable: str | None = None,
+) -> dict[str, Any]:
+    """Preview (dry-run) or safely merge [mcp_servers.phyre] into an OpenAI Codex / ChatGPT config.toml."""
+    path = Path(config_path)
+    block = build_codex_toml_block(python_executable=python_executable)
+    existing = path.read_text(encoding="utf-8") if path.exists() else ""
+
+    # Replace any existing [mcp_servers.phyre] / [mcp_servers.phyre.env] sections cleanly without touching other keys
+    lines = existing.splitlines()
+    kept: list[str] = []
+    skipping = False
+    for ln in lines:
+        stripped = ln.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            header = stripped.strip("[]").strip()
+            if header in ("mcp_servers.phyre", "mcp_servers.phyre.env"):
+                skipping = True
+                continue
+            skipping = False
+        if not skipping:
+            kept.append(ln)
+
+    prefix = "\n".join(kept).rstrip()
+    merged = f"{prefix}\n\n{block}" if prefix else block
+    already_configured = existing.strip() == merged.strip()
+
+    backup_path: str | None = None
+    wrote = False
+    if apply:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            bak = path.with_name(f"{path.name}.{stamp}.bak")
+            shutil.copy2(path, bak)
+            backup_path = str(bak)
+        path.write_text(merged, encoding="utf-8")
+        wrote = True
+
+    return {
+        "path": str(path),
+        "mode": "applied" if wrote else "dry_run",
+        "already_configured": already_configured,
+        "backup_path": backup_path,
+        "entry": {"toml": block},
+    }
 
 
 def apply_mcp_config_to_file(

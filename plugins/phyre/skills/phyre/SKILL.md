@@ -17,7 +17,7 @@ Always initialize a workspace **outside** the PhyRE repository and persist struc
 
 ### Engine Execution Priority (Zero-Restart Workflow for All Agents)
 1. **MCP Tools (Preferred when connected):** If `phyre_*` MCP tools are available in this session, call them directly (`phyre_init_project`, `phyre_record_product`, `phyre_analyze_project`, `phyre_compile_dossier`, `phyre_check_compliance`, `phyre_run_retrospective`, etc.).
-2. **Immediate Terminal Fallback (No Restart / No Refresh Needed):** If `phyre_*` tools are not connected yet (for example, right after installation in Antigravity, Claude Code, Cursor, Codex, or Windsurf), run the real `phyre` command directly in the terminal (`which phyre` or `python3 -m phyre`):
+2. **Immediate Terminal Fallback (No Restart / No Refresh Needed):** If `phyre_*` tools are not connected yet (for example, right after installation in Antigravity, OpenAI ChatGPT / Codex, Claude Code, Cursor, or Windsurf), run the real `phyre` command directly in the terminal (`which phyre` or `python3 -m phyre`):
    - Initialize: `phyre init "<category>" --anchor "<product>" --name "<target>" --goal personal --dir <workspace>`
    - Research plan & public lookups: `phyre plan "<category>" --anchor "<product>"`, `phyre osint patents "<query>"`, `phyre osint fcc --query "<model>"`, `phyre materials <material>`
    - Populate `<workspace>/project.json` using PhyRE's canonical Python dataclasses (`from phyre.pipeline import load_project, save_project`; `from phyre.models import ...`) so every field matches PhyRE's schema exactly.

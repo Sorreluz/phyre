@@ -55,7 +55,7 @@ phyre setup
 phyre setup --apply
 ```
 
-In **Antigravity**, click **Additional Options (`...`) → MCP Servers → Refresh** (or open a fresh window) so the 26 PhyRE tools load immediately in any folder. Native plugin and skill files (`.agents/skills/phyre/SKILL.md`, `mcp.json`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`) are also included at the repository root.
+Works immediately with **Antigravity, OpenAI ChatGPT / Codex, Claude Code, Cursor, and Windsurf** via the linked `phyre` command (zero restart needed), and automatically registers native MCP tool configs + global skills (`~/.gemini/config/`, `~/.codex/config.toml`, `~/.claude.json`, `~/.cursor/mcp.json`, `~/.codeium/windsurf/`). Native plugin and config bundles (`plugins/phyre/`, `.codex/config.toml`, `.agents/skills/phyre/SKILL.md`, `mcp.json`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`) are also included at the repository root.
 
 ### Run from source (development / zero-install)
 
