@@ -45,14 +45,16 @@ Requires Python 3.10+. Core modules use the Python standard library only.
 # Instant local 3D Build Manual demo (synthetic brand-free hardware project)
 uvx phyre-hw demo
 
-# Or install the CLI & MCP server
-pip install phyre-hw
-phyre demo
+# Install globally on macOS / Linux / Windows (recommended)
+uv tool install phyre-hw
+# or: pipx install phyre-hw   (or inside a virtualenv: pip install phyre-hw)
 
-# Auto-detect coding agents and register PhyRE MCP (creates a timestamped .bak backup first)
+# Auto-detect coding agents, register PhyRE MCP + global skill, and link CLI (creates .bak backups)
 phyre setup
 phyre setup --apply
 ```
+
+In **Antigravity**, click **Additional Options (`...`) → MCP Servers → Refresh** (or open a fresh window) so the 26 PhyRE tools load immediately in any folder. Native plugin and skill files (`.agents/skills/phyre/SKILL.md`, `mcp.json`, `.claude-plugin/plugin.json`, `.cursor-plugin/plugin.json`) are also included at the repository root.
 
 ### Run from source (development / zero-install)
 

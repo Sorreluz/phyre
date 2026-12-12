@@ -2,6 +2,11 @@
 
 All notable changes to PhyRE are documented in this file.
 
+## [0.4.2] - 2026-12-12
+### Fixed
+- Preserved the active virtual environment `bin/` directory (`Path(sys.executable).parent`) when `phyre setup --apply` symlinks `phyre` and `phyre-hw` into `~/.local/bin/`, so installs inside Python virtual environments work reliably on `$PATH`.
+- Documented `uv tool install phyre-hw` / `pipx install phyre-hw` and the Antigravity MCP refresh step in `README.md`.
+
 ## [0.4.1] - 2026-12-12
 ### Added
 - IKEA-style **booklet page-turner** in `phyre ui` (`web_ui.py`) with a top progress bar, numbered page pills, Previous/Next buttons, keyboard arrow navigation, and a one-click `View all pages` / print toggle.
