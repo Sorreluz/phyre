@@ -712,7 +712,15 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
         if not out_dir:
             p = Path(args["project_path"])
             out_dir = str(p if p.is_dir() else p.parent)
-        return compile_project_artifacts(project, out_dir)
+        compiled = compile_project_artifacts(project, out_dir)
+        compiled["launch_ui_command"] = f"phyre ui {out_dir} --no-browser"
+        compiled["presentation_instruction"] = (
+            "Start the live Build Manual server in the background (`phyre ui <workspace> --no-browser`, which auto-selects "
+            "a free port and prints http://127.0.0.1:<port>/), then IMMEDIATELY open that http://127.0.0.1:<port>/ URL "
+            "inside the user's built-in AI app browser pane (never just hand the user a static dashboard.html file link "
+            "or a wall of 9 raw workspace files). Lead your final reply with the live opened Build Manual."
+        )
+        return compiled
 
     if name == "phyre_record_failure_mode":
         project = load_project(args["project_path"])

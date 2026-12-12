@@ -3788,6 +3788,21 @@ def render_library_index_html(project_files: list[Path]) -> str:
 """
 
 
+def _bind_dashboard_server(host: str, port: int, handler_cls: type[BaseHTTPRequestHandler]) -> tuple[ThreadingHTTPServer, int]:
+    """Bind the local Build Manual server, falling back to the next open port if busy."""
+    if port == 0:
+        srv = ThreadingHTTPServer((host, 0), handler_cls)
+        return srv, int(srv.server_address[1])
+    for candidate in range(port, port + 25):
+        try:
+            srv = ThreadingHTTPServer((host, candidate), handler_cls)
+            return srv, int(srv.server_address[1])
+        except OSError:
+            continue
+    srv = ThreadingHTTPServer((host, 0), handler_cls)
+    return srv, int(srv.server_address[1])
+
+
 def serve_dashboard(
     project_path: str | Path,
     host: str = "127.0.0.1",
@@ -3876,9 +3891,9 @@ def serve_dashboard(
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002
             return
 
-    server = ThreadingHTTPServer((host, port), Handler)
-    url = f"http://{host}:{port}/"
-    print(f"PhyRE Web Studio running at {url} (Ctrl+C to stop)")
+    server, bound_port = _bind_dashboard_server(host, port, Handler)
+    url = f"http://{host}:{bound_port}/"
+    print(f"PhyRE Web Studio running at {url} (Ctrl+C to stop)", flush=True)
     if open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:

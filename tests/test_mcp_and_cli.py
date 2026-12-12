@@ -200,6 +200,29 @@ class TestMCPAndCLI(unittest.TestCase):
             self.assertTrue((Path(tmp) / "DOSSIER.md").exists())
             self.assertTrue((Path(tmp) / "dashboard.html").exists())
             self.assertTrue((Path(tmp) / "cad_starter.py").exists())
+            compile_payload = json.loads(responses[-1]["result"]["content"][0]["text"])
+            self.assertIn("phyre ui ", compile_payload.get("launch_ui_command", ""))
+            self.assertIn("--no-browser", compile_payload.get("launch_ui_command", ""))
+            self.assertIn("http://127.0.0.1:", compile_payload.get("presentation_instruction", ""))
+
+    def test_dashboard_server_auto_picks_next_free_port(self) -> None:
+        from http.server import BaseHTTPRequestHandler
+        from phyre.web_ui import _bind_dashboard_server
+
+        class _NoOp(BaseHTTPRequestHandler):
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+                return
+
+        srv1, port1 = _bind_dashboard_server("127.0.0.1", 0, _NoOp)
+        try:
+            srv2, port2 = _bind_dashboard_server("127.0.0.1", port1, _NoOp)
+            try:
+                self.assertNotEqual(port1, port2)
+                self.assertGreater(port2, 0)
+            finally:
+                srv2.server_close()
+        finally:
+            srv1.server_close()
 
     def test_cli_commands_on_synthetic_workspace(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
