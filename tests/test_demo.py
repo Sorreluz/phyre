@@ -31,6 +31,11 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(analysis["physical_sanity"]["error_count"], 0)
         self.assertEqual(analysis["physical_sanity"]["warning_count"], 0)
 
+        from phyre.retrospective import audit_engine_gaps
+
+        demo_gaps = {g["id"] for g in audit_engine_gaps(proj)["gaps"]}
+        self.assertNotIn("wiring_controller_misclassified", demo_gaps)
+
         stl = build_parametric_stl_bytes(proj)
         self.assertGreater(len(stl), 84)
 
