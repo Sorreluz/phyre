@@ -264,6 +264,10 @@ class TestUniversalEngineeringKernel(unittest.TestCase):
             self.assertIn("draw3DCurve", html_out)
             self.assertIn("FLOW_LABELS", html_out)
             self.assertIn("Drive / material path", html_out)
+            self.assertIn("booklet-nav", html_out)
+            self.assertIn("booklet-pager", html_out)
+            self.assertIn("btn-next-page", html_out)
+            self.assertIn("btn-toggle-all-pages", html_out)
             self.assertIn("viewer-legend", html_out)
 
             # 3. Retrospective audit must flag missing flow diagrams and unlinked 3D part codes

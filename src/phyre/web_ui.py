@@ -1066,6 +1066,162 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       gap: 8px;
     }
 
+    /* IKEA Booklet Page-Turner Navigation */
+    .booklet-nav {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px 10px;
+      margin-bottom: 18px;
+      box-shadow: var(--shadow);
+    }
+    .booklet-progress-track {
+      width: 100%;
+      height: 4px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+      margin-bottom: 10px;
+    }
+    .booklet-progress-fill {
+      height: 100%;
+      width: 10%;
+      background: var(--ink);
+      border-radius: 999px;
+      transition: width 0.2s ease;
+    }
+    .booklet-bar-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .booklet-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .booklet-pill {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--ink-2);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .booklet-pill:hover { border-color: var(--ink); color: var(--ink); }
+    .booklet-pill.active {
+      background: var(--ink);
+      color: #ffffff;
+      border-color: var(--ink);
+    }
+    .booklet-pill.visited:not(.active) {
+      background: var(--green-bg);
+      border-color: #bbf7d0;
+      color: var(--green);
+    }
+    .booklet-mode-btn {
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .booklet-mode-btn:hover { color: var(--ink); border-color: var(--ink); }
+    .booklet-mode-btn.active {
+      background: var(--bg);
+      color: var(--ink);
+      border-color: var(--ink);
+    }
+    #view-manual.booklet-mode .manual-page {
+      display: none !important;
+    }
+    #view-manual.booklet-mode .manual-page.booklet-active {
+      display: block !important;
+      animation: bookletFade 0.18s ease-out;
+    }
+    #view-manual.booklet-mode .mod-map {
+      display: none !important;
+    }
+    #view-manual.booklet-mode:not(.on-first-page) .hero-showcase {
+      display: none !important;
+    }
+    @keyframes bookletFade {
+      from { opacity: 0.35; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .booklet-pager {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 16px;
+      padding: 14px 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: var(--shadow);
+    }
+    #view-manual:not(.booklet-mode) .booklet-pager {
+      display: none;
+    }
+    .pager-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: 9px;
+      padding: 10px 16px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    .pager-btn:hover:not(:disabled) { border-color: var(--ink); background: var(--bg); }
+    .pager-btn:disabled { opacity: 0.38; cursor: not-allowed; }
+    .pager-btn.primary {
+      background: var(--ink);
+      color: #ffffff;
+      border-color: var(--ink);
+    }
+    .pager-btn.primary:hover { background: #27272a; }
+    .pager-center {
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .pager-hint {
+      display: block;
+      font-size: 0.7rem;
+      color: var(--muted);
+      font-weight: 500;
+      margin-top: 2px;
+    }
+    @media (max-width: 640px) {
+      .booklet-pager { flex-wrap: wrap; justify-content: center; }
+      .pager-btn { flex: 1 1 130px; justify-content: center; }
+      .pager-center { width: 100%; order: -1; }
+    }
+    @media print {
+      .booklet-nav, .booklet-pager { display: none !important; }
+      #view-manual.booklet-mode .manual-page { display: block !important; page-break-after: always; }
+    }
+
     footer {
       max-width: 920px;
       margin: 0 auto;
@@ -1095,8 +1251,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   </header>
 
   <main id="top">
-    <!-- VIEW 1: VISUAL IKEA-STYLE BUILD MANUAL (FOR THE HUMAN) -->
-    <div id="view-manual" class="view-panel active">
+    <!-- VIEW 1: VISUAL IKEA-STYLE BUILD MANUAL (BOOKLET PAGE-TURNER FOR THE HUMAN) -->
+    <div id="view-manual" class="view-panel active booklet-mode on-first-page">
       <div class="cover">
         <div>
           <div class="cover-kicker" id="cover-kicker"></div>
@@ -1106,7 +1262,16 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         <div class="trust-row" id="trust-row"></div>
       </div>
 
-      <!-- INDUSTRIAL DESIGN STUDIO RENDER (auto-shown when renders/concept_render.* exists) -->
+      <!-- BOOKLET PROGRESS & PAGE SELECTOR -->
+      <nav class="booklet-nav" id="booklet-nav" aria-label="Build manual pages">
+        <div class="booklet-progress-track"><div class="booklet-progress-fill" id="booklet-progress-fill"></div></div>
+        <div class="booklet-bar-row">
+          <div class="booklet-pills" id="booklet-pills"></div>
+          <button class="booklet-mode-btn" type="button" id="btn-toggle-all-pages">View all pages</button>
+        </div>
+      </nav>
+
+      <!-- INDUSTRIAL DESIGN STUDIO RENDER (auto-shown on Page 1 when renders/concept_render.* exists) -->
       <div class="hero-showcase" id="hero-showcase">
         <img id="hero-render-img" alt="Industrial design concept render" />
         <div class="hero-caption">
@@ -1115,14 +1280,14 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- HOW THIS MACHINE WORKS & CONNECTS (Universal Two-Layer Visual Map + Part-to-Part Connection Checklist) -->
-      <section class="manual-page" id="how-it-works" style="display:none;">
+      <!-- PAGE 1: HOW THIS MACHINE WORKS (Two Clean Visual Flow Diagrams) -->
+      <section class="manual-page" id="how-it-works" data-page-label="How it works" style="display:none;">
         <div class="page-head">
           <div class="page-title-wrap">
             <span class="step-badge step-badge-outline">→</span>
             <div>
               <h2 class="page-title">How this machine works &amp; connects</h2>
-              <p class="page-sub" id="how-it-works-sub">Every tube, power wire, and control connection between parts at a glance.</p>
+              <p class="page-sub" id="how-it-works-sub">Follow both visual paths first — then turn the page for the exact part-by-part connections.</p>
             </div>
           </div>
         </div>
@@ -1140,18 +1305,25 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           </div>
           <div class="diagram-frame" id="electrical-flow-svg" style="background:#ffffff;padding:16px 12px;"></div>
         </div>
-        <div id="connection-map-block" style="display:none;">
-          <div class="flow-subhead">
-            <span>3. Exact part-to-part connection guide</span>
-            <span id="connection-count-label"></span>
-          </div>
-          <div class="conn-grid" id="connection-map-wrap"></div>
-        </div>
         <div id="system-flow-paths" style="margin-top:12px;display:grid;gap:6px;"></div>
       </section>
 
-      <!-- PAGE 0: PARTS & TOOLS -->
-      <section class="manual-page" id="step-0">
+      <!-- PAGE 2: EXACT PART-TO-PART CONNECTION GUIDE -->
+      <section class="manual-page" id="connection-map-page" data-page-label="Connections" style="display:none;">
+        <div class="page-head">
+          <div class="page-title-wrap">
+            <span class="step-badge step-badge-outline">⇄</span>
+            <div>
+              <h2 class="page-title">Exact part-to-part connections</h2>
+              <p class="page-sub" id="connection-count-label">Every tube, power wire, and control connection from part to part.</p>
+            </div>
+          </div>
+        </div>
+        <div class="conn-grid" id="connection-map-wrap"></div>
+      </section>
+
+      <!-- PAGE 3: PARTS & TOOLS -->
+      <section class="manual-page" id="step-0" data-page-label="Parts & tools">
         <div class="page-head">
           <div class="page-title-wrap">
             <span class="step-badge step-badge-outline">✓</span>
@@ -1166,7 +1338,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       </section>
 
       <!-- STEP 1: FRAME ASSEMBLY (INTERACTIVE EXPLODED / ASSEMBLED 3D) -->
-      <section class="manual-page" id="step-1">
+      <section class="manual-page" id="step-1" data-page-label="3D Layout">
         <div class="page-head">
           <div class="page-title-wrap">
             <span class="step-badge">1</span>
@@ -1197,7 +1369,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <div id="modular-build-wrap"></div>
 
       <!-- STEP 2: MOUNT MOVING PARTS, FILTERS & SEALS -->
-      <section class="manual-page" id="step-2">
+      <section class="manual-page" id="step-2" data-page-label="Assembly">
         <div class="page-head">
           <div class="page-title-wrap">
             <span class="step-badge">2</span>
@@ -1212,7 +1384,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       </section>
 
       <!-- STEP 3: CONNECT POWER & WIRING -->
-      <section class="manual-page" id="step-3">
+      <section class="manual-page" id="step-3" data-page-label="Wiring">
         <div class="page-head">
           <div class="page-title-wrap">
             <span class="step-badge">3</span>
@@ -1235,7 +1407,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       </section>
 
       <!-- STEP 4: LOAD PROGRAM & TEST POWER -->
-      <section class="manual-page" id="step-4">
+      <section class="manual-page" id="step-4" data-page-label="Program">
         <div class="page-head">
           <div class="page-title-wrap">
             <span class="step-badge">4</span>
@@ -1250,7 +1422,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       </section>
 
       <!-- STEP 5: VERIFY ON YOUR DESK -->
-      <section class="manual-page" id="step-5">
+      <section class="manual-page" id="step-5" data-page-label="Desk checks">
         <div class="page-head">
           <div class="page-title-wrap">
             <span class="step-badge">5</span>
@@ -1262,6 +1434,16 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
         <div class="verify-grid" id="verify-grid"></div>
       </section>
+
+      <!-- BOOKLET BOTTOM PAGE-TURN BAR -->
+      <div class="booklet-pager" id="booklet-pager">
+        <button class="pager-btn" type="button" id="btn-prev-page">← Previous</button>
+        <div class="pager-center">
+          <span id="booklet-page-status">Page 1 of 1</span>
+          <span class="pager-hint">Use ← and → arrow keys to turn pages</span>
+        </div>
+        <button class="pager-btn primary" type="button" id="btn-next-page">Next page →</button>
+      </div>
     </div>
 
     <!-- VIEW 2: ENGINEERING PROOF (SECONDARY AUDIT REFERENCE) -->
@@ -1740,7 +1922,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       });
 
       if (connRows.length) {
-        document.getElementById("connection-count-label").textContent = `${connRows.length} physical connections`;
+        document.getElementById("connection-count-label").textContent = `${connRows.length} physical connections — trace each link from left to right.`;
         document.getElementById("connection-map-wrap").innerHTML = connRows.map((c) => `
           <div class="conn-row">
             <span class="conn-badge ${c.badgeClass}">${esc(c.badgeText)}</span>
@@ -1749,8 +1931,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
             <div><strong>${esc(c.toName)}</strong></div>
           </div>
         `).join("");
-        document.getElementById("connection-map-block").style.display = "block";
-        shown = true;
+        document.getElementById("connection-map-page").style.display = "block";
       }
 
       if (shown) {
@@ -1956,7 +2137,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         }).join("");
 
         return `
-          <section class="manual-page" id="mod-${esc(m.module_id)}">
+          <section class="manual-page" id="mod-${esc(m.module_id)}" data-page-label="${esc(m.module_id)}">
             <div class="page-head">
               <div class="page-title-wrap">
                 <span class="mod-id-pill">${esc(m.module_id)}</span>
@@ -3350,6 +3531,110 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     document.getElementById("cad-code").textContent = BF.cad_python || "";
     document.getElementById("footer-meta").textContent =
       `${G.evidence.verified_claims} verified · ${G.evidence.inferred_claims} inferred · ${G.evidence.explicit_physical_unknowns} parameters to measure`;
+
+    // IKEA Booklet Page-Turner Controller (one focused page at a time, with instant All-Pages toggle)
+    (() => {
+      const manualEl = document.getElementById("view-manual");
+      const pillsWrap = document.getElementById("booklet-pills");
+      const progressFill = document.getElementById("booklet-progress-fill");
+      const statusEl = document.getElementById("booklet-page-status");
+      const prevBtn = document.getElementById("btn-prev-page");
+      const nextBtn = document.getElementById("btn-next-page");
+      const toggleAllBtn = document.getElementById("btn-toggle-all-pages");
+      if (!manualEl || !pillsWrap) return;
+
+      // Collect only active/populated manual pages (skip hidden empty sections like step-2 when modules exist)
+      const pages = Array.from(manualEl.querySelectorAll(".manual-page")).filter((sec) => sec.style.display !== "none");
+      if (!pages.length) return;
+
+      let curIdx = 0;
+      let bookletMode = true;
+
+      const getLabel = (sec, idx) => sec.getAttribute("data-page-label") || `Page ${idx + 1}`;
+
+      const renderBooklet = (shouldScroll) => {
+        manualEl.classList.toggle("booklet-mode", bookletMode);
+        manualEl.classList.toggle("on-first-page", curIdx === 0);
+        pages.forEach((sec, idx) => {
+          sec.classList.toggle("booklet-active", idx === curIdx);
+        });
+
+        const total = pages.length;
+        const pct = Math.round(((curIdx + 1) / total) * 100);
+        progressFill.style.width = `${bookletMode ? pct : 100}%`;
+
+        pillsWrap.innerHTML = pages.map((sec, idx) => {
+          const isAct = bookletMode && idx === curIdx;
+          const isVis = bookletMode && idx < curIdx;
+          const cls = isAct ? "booklet-pill active" : (isVis ? "booklet-pill visited" : "booklet-pill");
+          return `<button type="button" class="${cls}" data-page-idx="${idx}"><span>${idx + 1}.</span><span>${esc(getLabel(sec, idx))}</span></button>`;
+        }).join("");
+
+        pillsWrap.querySelectorAll(".booklet-pill").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const idx = Number(btn.getAttribute("data-page-idx"));
+            if (!bookletMode) {
+              pages[idx].scrollIntoView({ behavior: "smooth", block: "start" });
+            } else {
+              curIdx = idx;
+              renderBooklet(true);
+            }
+          });
+        });
+
+        statusEl.textContent = `Page ${curIdx + 1} of ${total} · ${getLabel(pages[curIdx], curIdx)}`;
+        prevBtn.disabled = curIdx === 0;
+        prevBtn.textContent = curIdx > 0 ? `← ${getLabel(pages[curIdx - 1], curIdx - 1)}` : "← Previous";
+        if (curIdx < total - 1) {
+          nextBtn.textContent = `Next: ${getLabel(pages[curIdx + 1], curIdx + 1)} →`;
+        } else {
+          nextBtn.textContent = "✓ Back to Page 1";
+        }
+
+        toggleAllBtn.textContent = bookletMode ? "View all pages" : "Back to booklet";
+        toggleAllBtn.classList.toggle("active", !bookletMode);
+
+        // Redraw 3D viewer whenever its page becomes visible
+        if (!bookletMode || pages[curIdx].id === "step-1") {
+          try { draw3D(); } catch (_) {}
+        }
+        if (shouldScroll) {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      };
+
+      prevBtn.addEventListener("click", () => {
+        if (curIdx > 0) {
+          curIdx--;
+          renderBooklet(true);
+        }
+      });
+
+      nextBtn.addEventListener("click", () => {
+        curIdx = curIdx < pages.length - 1 ? curIdx + 1 : 0;
+        renderBooklet(true);
+      });
+
+      toggleAllBtn.addEventListener("click", () => {
+        bookletMode = !bookletMode;
+        renderBooklet(false);
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (!bookletMode || !manualEl.classList.contains("active")) return;
+        const tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : "";
+        if (tag === "input" || tag === "textarea" || tag === "select") return;
+        if (e.key === "ArrowRight" && curIdx < pages.length - 1) {
+          curIdx++;
+          renderBooklet(true);
+        } else if (e.key === "ArrowLeft" && curIdx > 0) {
+          curIdx--;
+          renderBooklet(true);
+        }
+      });
+
+      renderBooklet(false);
+    })();
   </script>
 </body>
 </html>
