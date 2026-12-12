@@ -82,7 +82,7 @@ def link_cli_binaries(
 ) -> list[dict[str, Any]]:
     """Symlink installed phyre/phyre-hw entrypoints into ~/.local/bin so shells always find them."""
     base = home or Path.home()
-    src_dir = source_bin_dir or Path(sys.executable).resolve().parent
+    src_dir = source_bin_dir or Path(sys.executable).parent
     dest_dir = base / ".local" / "bin"
     results: list[dict[str, Any]] = []
 
