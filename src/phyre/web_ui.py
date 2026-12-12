@@ -1377,8 +1377,21 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       let maxRows = 1;
       byCol.forEach((arr) => { if (arr.length > maxRows) maxRows = arr.length; });
 
-      const nodeW = 148, nodeH = 56, gapX = 48, gapY = 36, padX = 20, padY = 22;
-      const svgW = padX * 2 + (maxCol + 1) * nodeW + maxCol * gapX;
+      const nodeW = 148, nodeH = 58, gapY = 42, padX = 20, padY = 24;
+      const gapAfter = new Array(maxCol + 1).fill(42);
+      edges.forEach((e) => {
+        const c1 = col.get(e.from) || 0;
+        const c2 = col.get(e.to) || 0;
+        if (e.label && c2 > c1) {
+          const pillW = Math.min(110, Math.max(76, clip(e.label, 16).length * 6.2 + 18));
+          gapAfter[c1] = Math.max(gapAfter[c1], Math.ceil(pillW + 26));
+        }
+      });
+      const colX = [padX];
+      for (let c = 1; c <= maxCol; c++) {
+        colX[c] = colX[c - 1] + nodeW + gapAfter[c - 1];
+      }
+      const svgW = colX[maxCol] + nodeW + padX;
       const svgH = padY * 2 + maxRows * nodeH + (maxRows - 1) * gapY;
       const pos = new Map();
       byCol.forEach((arr, c) => {
@@ -1386,7 +1399,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const startY = (svgH - colH) / 2;
         arr.forEach((id, r) => {
           pos.set(id, {
-            x: padX + c * (nodeW + gapX),
+            x: colX[c],
             y: startY + r * (nodeH + gapY),
           });
         });
@@ -1404,9 +1417,11 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         return out.slice(0, 3);
       };
 
-      const edgesSvg = edges.map((e) => {
+      const edgePathsSvg = [];
+      const edgeLabelsSvg = [];
+      edges.forEach((e) => {
         const p1 = pos.get(e.from), p2 = pos.get(e.to);
-        if (!p1 || !p2) return "";
+        if (!p1 || !p2) return;
         const x1 = p1.x + nodeW, y1 = p1.y + nodeH / 2;
         const x2 = p2.x, y2 = p2.y + nodeH / 2;
         const mx = (x1 + x2) / 2;
@@ -1417,16 +1432,20 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const pathD = Math.abs(y1 - y2) < 2
           ? `M${x1} ${y1} L${x2 - 4} ${y2}`
           : `M${x1} ${y1} C${mx} ${y1}, ${mx} ${y2}, ${x2 - 4} ${y2}`;
-        const labelPill = e.label
-          ? `<rect x="${mx - 42}" y="${(y1 + y2) / 2 - 11}" width="84" height="18" rx="9" fill="#ffffff" stroke="${stroke}" stroke-width="1"/>
-             <text x="${mx}" y="${(y1 + y2) / 2 + 1}" text-anchor="middle" font-size="9" font-weight="700" fill="${stroke}">${esc(clip(e.label, 14))}</text>`
-          : "";
-        return `
+        edgePathsSvg.push(`
           <path d="${pathD}" fill="none" stroke="${stroke}" stroke-width="2" ${dash}/>
           <polygon points="${x2},${y2} ${x2 - 8},${y2 - 4.5} ${x2 - 8},${y2 + 4.5}" fill="${stroke}"/>
-          ${labelPill}
-        `;
-      }).join("");
+        `);
+        if (e.label) {
+          const shortLbl = clip(e.label, 16);
+          const pillW = Math.min(110, Math.max(76, shortLbl.length * 6.2 + 18));
+          const ly = (y1 + y2) / 2;
+          edgeLabelsSvg.push(`
+            <rect x="${mx - pillW / 2}" y="${ly - 10}" width="${pillW}" height="20" rx="10" fill="#ffffff" stroke="${stroke}" stroke-width="1.2"/>
+            <text x="${mx}" y="${ly + 3}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${stroke}">${esc(shortLbl)}</text>
+          `);
+        }
+      });
 
       const nodesSvg = Array.from(nodes.entries()).map(([id, label]) => {
         const p = pos.get(id);
@@ -1439,7 +1458,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         const ink = isRoot ? "#ffffff" : (isWaste ? "#92400e" : (isClean ? "#166534" : "#18181b"));
         const tag = isRoot ? "INPUT" : (isWaste ? "WASTE OUT" : (isClean ? "CLEAN OUT" : ""));
         const lines = wrapLines(label, 20);
-        const baseY = p.y + (tag ? 26 : (lines.length === 1 ? 32 : lines.length === 2 ? 25 : 20));
+        const baseY = p.y + (tag ? 26 : (lines.length === 1 ? 33 : lines.length === 2 ? 26 : 20));
         return `
           <rect x="${p.x}" y="${p.y}" width="${nodeW}" height="${nodeH}" rx="10" fill="${fill}" stroke="${stroke}" stroke-width="${isRoot || isSink ? "2" : "1.5"}"/>
           ${tag ? `<text x="${p.x + nodeW / 2}" y="${p.y + 13}" text-anchor="middle" font-size="8" font-weight="800" letter-spacing="0.06em" fill="${isRoot ? "#a1a1aa" : stroke}">${tag}</text>` : ""}
@@ -1449,8 +1468,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 
       document.getElementById("system-flow-svg").innerHTML = `
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${svgW} ${svgH}" width="100%" style="max-width:100%;height:auto;display:block;margin:0 auto;font-family:-apple-system,BlinkMacSystemFont,Inter,sans-serif;">
-          ${edgesSvg}
+          ${edgePathsSvg.join("")}
           ${nodesSvg}
+          ${edgeLabelsSvg.join("")}
         </svg>
       `;
 
