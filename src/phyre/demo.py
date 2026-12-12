@@ -42,6 +42,12 @@ def make_demo_project(name: str = "hydroflow-1") -> PhysicalProject:
         build_goal=BuildGoal.SMALL_BATCH.value,
         hardware_revision=HardwareRevision.REV2_INTEGRATED.value,
         design_language="Matte bead-blasted anodized aluminum tower with cantilevered dispense head and removable glass reservoir",
+        category_primer=(
+            "In general, a countertop water filtration machine is composed of four connected sections: a removable raw-water tank, "
+            "a low-voltage pressure pump, one or more replaceable filter cartridges, and an electrically controlled dispense valve feeding a front spout. "
+            "When you press dispense, the controller energizes the pump, which pulls tap water from the rear tank and pushes it under steady pressure through the filter media to remove sediment, chlorine, and dissolved contaminants. "
+            "A flow meter and leak sensor report back to the controller so the valve closes automatically once the target cup volume is reached or if moisture appears in the drip tray."
+        ),
         products=[
             ProductTeardown(
                 name="Reference System A",

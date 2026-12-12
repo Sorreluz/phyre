@@ -359,6 +359,7 @@ class PhysicalProject:
     build_goal: str = BuildGoal.SMALL_BATCH.value
     hardware_revision: str = HardwareRevision.REV1_BENCH_RIG.value
     design_language: str = ""
+    category_primer: str = ""
     created_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
@@ -433,6 +434,7 @@ class PhysicalProject:
             build_goal=normalize_build_goal(data.get("build_goal")),
             hardware_revision=normalize_hardware_revision(data.get("hardware_revision")),
             design_language=data.get("design_language", ""),
+            category_primer=data.get("category_primer", ""),
             created_at=data.get(
                 "created_at", datetime.now(timezone.utc).isoformat()
             ),

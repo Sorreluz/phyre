@@ -510,6 +510,91 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       justify-content: space-between;
       gap: 8px;
     }
+    .how-primer-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      margin-bottom: 18px;
+    }
+    .how-section-kicker {
+      font-size: 0.7rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .how-primer-title {
+      margin: 0 0 8px;
+      font-size: 1.02rem;
+      font-weight: 750;
+      color: var(--ink);
+      letter-spacing: -0.015em;
+    }
+    .how-primer-body {
+      margin: 0 0 12px;
+      font-size: 0.88rem;
+      line-height: 1.58;
+      color: var(--ink-2);
+    }
+    .how-anatomy-chain {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .how-anatomy-node {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      font-size: 0.77rem;
+      font-weight: 650;
+      color: var(--ink);
+    }
+    .how-anatomy-num {
+      display: inline-grid;
+      place-items: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--ink);
+      color: #ffffff;
+      font-size: 0.67rem;
+      font-weight: 800;
+    }
+    .how-primer-note {
+      margin: 6px 0 0;
+      padding: 8px 11px;
+      border-radius: 8px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      font-size: 0.78rem;
+      line-height: 1.45;
+      color: var(--ink-2);
+    }
+    .how-approach-divider {
+      margin: 18px 0 10px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .how-approach-title {
+      margin: 0;
+      font-size: 0.98rem;
+      font-weight: 750;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
     .how-lead-card {
       background: #ffffff;
       border: 1px solid var(--border);
@@ -1436,17 +1521,18 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- PAGE 1: HOW THIS MACHINE WORKS (Plain-English Explainer + Building Blocks + Visual Flow Diagrams) -->
+      <!-- PAGE 1: HOW THIS MACHINE WORKS (General Category Primer -> Our Approach -> Building Blocks -> Visual Flow Diagrams) -->
       <section class="manual-page" id="how-it-works" data-page-label="How it works">
         <div class="page-head">
           <div class="page-title-wrap">
             <span class="step-badge step-badge-outline">→</span>
             <div>
-              <h2 class="page-title">How this machine works &amp; connects</h2>
-              <p class="page-sub" id="how-it-works-sub">Understand what powers this machine, what each building block does, and how everything connects — then flip forward to build it.</p>
+              <h2 class="page-title">How these machines work &amp; our approach</h2>
+              <p class="page-sub" id="how-it-works-sub">First understand how this type of product works in general, then see how our design puts the building blocks together.</p>
             </div>
           </div>
         </div>
+        <div id="how-general-wrap"></div>
         <div id="how-overview-wrap"></div>
         <div id="how-modules-block" style="display:none;">
           <div class="flow-subhead">
@@ -2328,8 +2414,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       if (step2El) step2El.style.display = "none";
     }
 
-    // PAGE 1: Plain-English + Visual Product Explainer ("How it works" — understand the machine before building)
+    // PAGE 1: Plain-English + Visual Product Explainer (Part 1: How this category works in general -> Part 2: Our approach)
     (() => {
+      const generalWrap = document.getElementById("how-general-wrap");
       const overviewWrap = document.getElementById("how-overview-wrap");
       const modsBlock = document.getElementById("how-modules-block");
       const modsGrid = document.getElementById("how-modules-grid");
@@ -2345,15 +2432,95 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         if (c) codeToItem.set(c.toUpperCase(), b);
       });
 
-      // 1. Plain-English overview narrative synthesized from category, power, subsystems, and modules
+      const prodName = P.target_product_name || P.project_name || "This machine";
+      const catClean = (P.category || "physical hardware system").trim();
+      const subList = Array.isArray(P.subsystems) ? P.subsystems : [];
+      const coreMods = mods.filter((m) => !m.is_final_integration);
+      const benchProducts = Array.isArray(P.products) ? P.products : [];
+      const failModes = Array.isArray(P.failure_modes) ? P.failure_modes : [];
+      const keptChanges = (Array.isArray(P.red_team_audits) ? P.red_team_audits : [])
+        .filter((r) => r.verdict === "KEEP" || r.verdict === "KEEP_HARDENED");
+
+      // PART 1: General Category Primer ("How these machines work in general")
+      if (generalWrap) {
+        const subNames = subList.map((s) => s.subsystem).filter(Boolean);
+        const modNames = coreMods.map((m) => m.title).filter(Boolean);
+
+        // Build readable flow chain from the main material/fluid diagram if available
+        let generalFlowSentence = "";
+        const flowStageNames = [];
+        const matNodes = MAT_GRAPH && MAT_GRAPH.nodes ? MAT_GRAPH.nodes : new Map();
+        const matEdges = MAT_GRAPH && MAT_GRAPH.edges ? MAT_GRAPH.edges : [];
+        if (matEdges.length && matNodes.size >= 2) {
+          const cleanNode = (raw) => String(raw || "").replace(/\b[PC]\d{2}\b/gi, "").replace(/\s+/g, " ").trim();
+          const seenN = new Set();
+          matEdges.forEach((e) => {
+            const a = cleanNode(matNodes.get(e.from));
+            const b = cleanNode(matNodes.get(e.to));
+            if (a && !seenN.has(a)) { seenN.add(a); flowStageNames.push(a); }
+            if (b && !seenN.has(b)) { seenN.add(b); flowStageNames.push(b); }
+          });
+          if (flowStageNames.length >= 2) {
+            generalFlowSentence = `In a typical machine, the working path starts at ${flowStageNames[0]}, connects through ${flowStageNames.slice(1, -1).join(", then ")}${flowStageNames.length > 2 ? ", and finishes at " : " into "}${flowStageNames[flowStageNames.length - 1]}.`;
+          }
+        }
+        const anatomyItems = subNames.length >= 3
+          ? subNames
+          : (flowStageNames.length >= 3 ? flowStageNames : (subNames.length ? subNames : modNames));
+
+        const customPrimer = String(P.category_primer || "").trim();
+        let primerParagraph = customPrimer;
+        if (!primerParagraph) {
+          const parts = [];
+          if (anatomyItems.length >= 2) {
+            parts.push(
+              `In general, a ${catClean} is composed of ${anatomyItems.length} core working sections: ${anatomyItems.slice(0, -1).join(", ")}, and ${anatomyItems[anatomyItems.length - 1]}.`
+            );
+          } else {
+            parts.push(
+              `In general, a ${catClean} combines a power source, an active drive or separation stage, a control loop, and an output interface inside one coordinated frame.`
+            );
+          }
+          if (generalFlowSentence) parts.push(generalFlowSentence);
+          const firstPhys = (Array.isArray(P.physics_limits) && P.physics_limits[0]) ? P.physics_limits[0] : "";
+          if (firstPhys) parts.push(`Underlying physics: ${firstPhys}`);
+          primerParagraph = parts.join(" ");
+        }
+
+        const anatomyHtml = anatomyItems.length ? `
+          <div class="how-anatomy-chain">
+            ${anatomyItems.slice(0, 6).map((label, idx) => `
+              ${idx > 0 ? `<span style="color:var(--muted);font-weight:700;font-size:0.8rem;">→</span>` : ""}
+              <span class="how-anatomy-node"><span class="how-anatomy-num">${idx + 1}</span><span>${esc(label)}</span></span>
+            `).join("")}
+          </div>
+        ` : "";
+
+        const commonIssuesText = failModes.length
+          ? failModes.slice(0, 2).map((f) => `${f.title} (${f.root_cause})`).join("; ")
+          : "";
+        const benchCountNote = benchProducts.length
+          ? `Benchmarked across ${benchProducts.length} commercial model${benchProducts.length === 1 ? "" : "s"}`
+          : "Commercial baseline";
+
+        generalWrap.innerHTML = `
+          <div class="how-primer-card">
+            <div class="how-section-kicker">1 · How these machines work in general</div>
+            <h3 class="how-primer-title">Inside a typical ${esc(catClean)}</h3>
+            <p class="how-primer-body">${esc(primerParagraph)}</p>
+            ${anatomyHtml}
+            ${commonIssuesText ? `<div class="how-primer-note"><strong>Common weak spots in commercial units (${esc(benchCountNote)}):</strong> ${esc(commonIssuesText)}.</div>` : ""}
+          </div>
+        `;
+      }
+
+      // PART 2: Our Approach ("How [Target Product Name] puts it together")
       const powerPart = bomItems.find((b) =>
         /power|adapter|brick|supply|battery|lithium|lipo|psu/i.test(b.item + " " + b.subsystem)
       );
       const controllerPart = bomItems.find((b) =>
         /esp32|stm32|arduino|microcontroller|controller|control board|pcba/i.test(b.item + " " + b.specification)
       );
-      const coreMods = mods.filter((m) => !m.is_final_integration);
-      const subList = Array.isArray(P.subsystems) ? P.subsystems : [];
       const blockCount = coreMods.length || subList.length;
 
       const powerTitle = iso.mains_architecture === "external_low_voltage_brick"
@@ -2377,11 +2544,14 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       }
 
       const leadParts = [];
-      const prodName = P.target_product_name || P.project_name || "This machine";
-      const catClean = (P.category || "physical hardware system").trim();
-      leadParts.push(`${prodName} is a ${catClean} built from ${blockCount ? blockCount + " main functional blocks" : bomItems.length + " core parts"}.`);
+      leadParts.push(`${prodName} re-engineers this category into ${blockCount ? blockCount + " clean, serviceable building blocks" : bomItems.length + " core parts"}.`);
+      if (keptChanges.length) {
+        leadParts.push(
+          `Key changes from commercial units: ${keptChanges.slice(0, 2).map((k) => k.proposal_title).join(" and ")}.`
+        );
+      }
       if (P.design_language) {
-        leadParts.push(`Architecture: ${P.design_language}.`);
+        leadParts.push(`Build layout: ${P.design_language}.`);
       } else if (subList.length) {
         leadParts.push(
           subList.slice(0, 2).map((s) => `${s.subsystem}: ${s.synthesized_approach}`).join(" · ") + "."
@@ -2408,12 +2578,19 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       // 3. Top governing physics limits
       const limits = Array.isArray(P.physics_limits) ? P.physics_limits : [];
       const physText = limits.length
-        ? limits.slice(0, 2).map((l) => clip(l, 160)).join(" · ")
+        ? limits.slice(0, 2).join(" · ")
         : "Verified automatically against energy balance, thermal equilibrium, structural stiffness, and fluid/mechanical limits.";
 
       overviewWrap.innerHTML = `
+        <div class="how-approach-divider">
+          <div>
+            <div class="how-section-kicker">2 · Our approach</div>
+            <h3 class="how-approach-title">How ${esc(prodName)} puts it together</h3>
+          </div>
+          <span style="font-size:0.75rem;color:var(--muted);">Flip forward when ready to buy parts &amp; build</span>
+        </div>
         <div class="how-lead-card">
-          <div class="how-lead-kicker">Plain-English Overview · Understand before you build</div>
+          <div class="how-lead-kicker">Our clean-room architecture</div>
           <p class="how-lead-text">${esc(leadParts.join(" "))}</p>
         </div>
         <div class="how-facts-grid">

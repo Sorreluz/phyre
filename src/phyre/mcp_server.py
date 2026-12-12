@@ -398,6 +398,10 @@ TOOLS: list[dict[str, Any]] = [
                 },
                 "consumable_raw_cost_usd": {"type": "number"},
                 "physics_limits": {"type": "array", "items": {"type": "string"}},
+                "category_primer": {
+                    "type": "string",
+                    "description": "Plain-English general explanation of how machines in this product category normally work: what core parts/subsystems they are composed of, how those parts connect, and what happens inside during operation.",
+                },
             },
             "required": ["project_path"],
         },
@@ -817,11 +821,14 @@ def dispatch_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             project.consumable_raw_cost_usd = float(args["consumable_raw_cost_usd"])
         if "physics_limits" in args:
             project.physics_limits = list(args["physics_limits"])
+        if "category_primer" in args:
+            project.category_primer = str(args["category_primer"])
         save_project(project, args["project_path"])
         return {
             "raw_materials_count": len(project.raw_materials),
             "physics_limits_count": len(project.physics_limits),
             "consumable_raw_cost_usd": project.consumable_raw_cost_usd,
+            "has_category_primer": bool(project.category_primer.strip()),
         }
 
     if name == "phyre_set_enclosure_and_firmware":
