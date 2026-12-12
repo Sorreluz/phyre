@@ -27,6 +27,7 @@ def detect_agent_configs(home: Path | None = None) -> list[dict[str, Any]]:
         ("antigravity", base / ".gemini" / "config" / "mcp_config.json"),
         ("claude-code", base / ".claude.json"),
         ("cursor", base / ".cursor" / "mcp.json"),
+        ("windsurf", base / ".codeium" / "windsurf" / "mcp_config.json"),
     ]
     legacy_agy = base / ".gemini" / "antigravity" / "mcp_config.json"
     if legacy_agy.exists():
@@ -55,13 +56,7 @@ def load_bundled_skill_markdown() -> str:
     return ""
 
 
-def install_antigravity_skill(home: Path | None = None, apply: bool = False) -> dict[str, Any]:
-    """Preview or install the PhyRE global skill into ~/.gemini/config/skills/phyre/SKILL.md."""
-    base = home or Path.home()
-    target = base / ".gemini" / "config" / "skills" / "phyre" / "SKILL.md"
-    content = load_bundled_skill_markdown()
-    if not content:
-        return {"path": str(target), "mode": "skipped", "reason": "Bundled SKILL.md not found"}
+def _write_skill_target(client: str, target: Path, content: str, apply: bool) -> dict[str, Any]:
     already_synced = target.is_file() and target.read_text(encoding="utf-8") == content
     wrote = False
     if apply and not already_synced:
@@ -69,10 +64,48 @@ def install_antigravity_skill(home: Path | None = None, apply: bool = False) -> 
         target.write_text(content, encoding="utf-8")
         wrote = True
     return {
+        "client": client,
         "path": str(target),
         "mode": "applied" if wrote else ("unchanged" if (apply and already_synced) else "dry_run"),
         "already_synced": already_synced,
     }
+
+
+def install_antigravity_skill(home: Path | None = None, apply: bool = False) -> dict[str, Any]:
+    """Preview or install the PhyRE global skill into ~/.gemini/config/skills/phyre/SKILL.md."""
+    base = home or Path.home()
+    target = base / ".gemini" / "config" / "skills" / "phyre" / "SKILL.md"
+    content = load_bundled_skill_markdown()
+    if not content:
+        return {"client": "antigravity", "path": str(target), "mode": "skipped", "reason": "Bundled SKILL.md not found"}
+    return _write_skill_target("antigravity", target, content, apply=apply)
+
+
+def install_agent_skills(
+    home: Path | None = None,
+    apply: bool = False,
+    client_filter: str = "all",
+) -> list[dict[str, Any]]:
+    """Preview or install PhyRE's global SKILL.md across all detected local coding agents."""
+    base = home or Path.home()
+    content = load_bundled_skill_markdown()
+    if not content:
+        return []
+    candidates = [
+        ("antigravity", base / ".gemini" / "config", base / ".gemini" / "config" / "skills" / "phyre" / "SKILL.md"),
+        ("claude-code", base / ".claude", base / ".claude" / "skills" / "phyre" / "SKILL.md"),
+        ("cursor", base / ".cursor", base / ".cursor" / "skills" / "phyre" / "SKILL.md"),
+        ("codex", base / ".codex", base / ".codex" / "skills" / "phyre" / "SKILL.md"),
+        ("windsurf", base / ".codeium" / "windsurf", base / ".codeium" / "windsurf" / "skills" / "phyre" / "SKILL.md"),
+    ]
+    results: list[dict[str, Any]] = []
+    for client, marker_dir, target in candidates:
+        if client_filter != "all" and client_filter != client:
+            continue
+        claude_cfg_exists = client == "claude-code" and (base / ".claude.json").exists()
+        if marker_dir.exists() or claude_cfg_exists:
+            results.append(_write_skill_target(client, target, content, apply=apply))
+    return results
 
 
 def link_cli_binaries(

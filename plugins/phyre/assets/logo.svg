@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="PhyRE Logo">
+  <rect x="6" y="6" width="108" height="108" rx="22" fill="#18181b"/>
+  <!-- Outer structural cube / physical form -->
+  <polygon points="60,22 92,40 92,78 60,96 28,78 28,40" fill="none" stroke="#e7e5e4" stroke-width="2.5" stroke-linejoin="round"/>
+  <!-- Internal blueprint axes -->
+  <line x1="60" y1="22" x2="60" y2="59" stroke="#71717a" stroke-width="1.6" stroke-dasharray="3 3"/>
+  <line x1="28" y1="40" x2="60" y2="59" stroke="#71717a" stroke-width="1.6"/>
+  <line x1="92" y1="40" x2="60" y2="59" stroke="#71717a" stroke-width="1.6"/>
+  <line x1="60" y1="59" x2="60" y2="96" stroke="#e7e5e4" stroke-width="2"/>
+  <!-- Atomic core + orbital ring -->
+  <ellipse cx="60" cy="59" rx="21" ry="9" fill="none" stroke="#a1a1aa" stroke-width="1.5" transform="rotate(-30 60 59)"/>
+  <ellipse cx="60" cy="59" rx="21" ry="9" fill="none" stroke="#a1a1aa" stroke-width="1.5" transform="rotate(30 60 59)"/>
+  <circle cx="60" cy="59" r="5.5" fill="#fafaf9"/>
+</svg>

@@ -1,0 +1,18 @@
+{
+  "name": "phyre",
+  "displayName": "PhyRE — Physical Reverse Engineering",
+  "version": "0.4.2",
+  "description": "Zero-dependency 7-stage Physical Reverse Engineering and Clean-Room Hardware Synthesis toolkit with physics, 3D collision, patent clearance, and IKEA-style booklet build manuals.",
+  "logo": "assets/logo.svg",
+  "author": {
+    "name": "Sorreluz",
+    "url": "https://github.com/Sorreluz"
+  },
+  "homepage": "https://sorreluz.github.io/phyre/",
+  "repository": "https://github.com/Sorreluz/phyre",
+  "suggestedPrompts": [
+    "Use PhyRE to reverse-engineer a countertop reverse osmosis purifier and design a Revision 1 open bench rig",
+    "Run PhyRE on a single-dose flat-burr coffee grinder with real off-the-shelf parts and open the Build Manual",
+    "Launch the built-in PhyRE 3D Build Manual demo and explain how the 7-stage pipeline works"
+  ]
+}

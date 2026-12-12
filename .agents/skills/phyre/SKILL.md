@@ -13,8 +13,16 @@ Use this skill when the user wants to analyze a physical product or product cate
 
 ## Mandatory 7-Stage Procedure
 
-Always initialize a workspace **outside** the PhyRE repository (`phyre_init_project`) and persist structured data through PhyRE MCP tools.
-- **Engine Pre-Flight Check:** If the `phyre_*` MCP tools are not connected in this session, check whether `phyre` is installed on the command line (`which phyre`). If neither the `phyre_*` tools nor the `phyre` CLI are available, pause and tell the user to click **Additional Options (...) → MCP Servers → Refresh** in Antigravity (or run `pip install phyre-hw && phyre setup --apply`) rather than improvising without PhyRE's deterministic physics, compiler, compliance, and booklet renderer.
+Always initialize a workspace **outside** the PhyRE repository and persist structured data through the real PhyRE Python engine—never improvise a one-off custom script, custom `project.json` schema, or custom HTML dashboard.
+
+### Engine Execution Priority (Zero-Restart Workflow for All Agents)
+1. **MCP Tools (Preferred when connected):** If `phyre_*` MCP tools are available in this session, call them directly (`phyre_init_project`, `phyre_record_product`, `phyre_analyze_project`, `phyre_compile_dossier`, `phyre_check_compliance`, `phyre_run_retrospective`, etc.).
+2. **Immediate Terminal Fallback (No Restart / No Refresh Needed):** If `phyre_*` tools are not connected yet (for example, right after installation in Antigravity, Claude Code, Cursor, Codex, or Windsurf), run the real `phyre` command directly in the terminal (`which phyre` or `python3 -m phyre`):
+   - Initialize: `phyre init "<category>" --anchor "<product>" --name "<target>" --goal personal --dir <workspace>`
+   - Research plan & public lookups: `phyre plan "<category>" --anchor "<product>"`, `phyre osint patents "<query>"`, `phyre osint fcc --query "<model>"`, `phyre materials <material>`
+   - Populate `<workspace>/project.json` using PhyRE's canonical Python dataclasses (`from phyre.pipeline import load_project, save_project`; `from phyre.models import ...`) so every field matches PhyRE's schema exactly.
+   - Verify & compile with the real engine: `phyre analyze <workspace>`, `phyre check <workspace> --strict`, `phyre compile <workspace>`, `phyre retro <workspace>`, and launch the official IKEA booklet manual with `phyre ui <workspace> --port 8765`.
+3. **Auto-Install if Missing:** If neither `phyre_*` tools nor `phyre` are installed yet, run `uv tool install phyre-hw` (or `pipx install phyre-hw` / `pip install phyre-hw`) followed by `phyre setup --apply`, then immediately proceed with Step 2 above without making the user restart first.
 
 ### Hardware Evolution Stage & Build Goal (Start at Revision 1 First)
 Follow iterative hardware evolution (**Raptor 1 → 2 → 3**): get a working open-frame rig on a desk as fast and cheaply as possible before spending time or money on cosmetic shells.

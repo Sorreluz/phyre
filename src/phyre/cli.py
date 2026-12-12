@@ -24,7 +24,7 @@ from .setup_agent import (
     apply_mcp_config_to_file,
     build_mcp_server_entry,
     detect_agent_configs,
-    install_antigravity_skill,
+    install_agent_skills,
     link_cli_binaries,
 )
 from .web_ui import export_dashboard_html, serve_dashboard
@@ -257,16 +257,13 @@ def _cmd_setup(args: argparse.Namespace) -> int:
     applicable = [d for d in targets if d["exists"] or d["parent_exists"]]
     results = [apply_mcp_config_to_file(d["path"], apply=args.apply) for d in applicable]
 
-    skill_action = None
-    agy_applicable = any(d["client"] == "antigravity" for d in applicable)
-    if agy_applicable:
-        skill_action = install_antigravity_skill(apply=args.apply)
+    skill_actions = install_agent_skills(apply=args.apply, client_filter=args.client)
     cli_links = link_cli_binaries(apply=args.apply)
 
     payload = {
         "detected": detected,
         "actions": results,
-        "skill_action": skill_action,
+        "skill_actions": skill_actions,
         "cli_links": cli_links,
         "fallback_entry": {"mcpServers": {"phyre": build_mcp_server_entry()}},
     }
@@ -279,7 +276,7 @@ def _cmd_setup(args: argparse.Namespace) -> int:
         state = "found" if d["exists"] else ("dir present" if d["parent_exists"] else "not installed")
         print(f"  - {d['client']:12s} {state:13s} ({d['path']})")
 
-    if not results:
+    if not results and not skill_actions:
         print("\nNo installed agent config directories detected. Manual MCP entry:\n")
         _print_json(payload["fallback_entry"])
         return 0
@@ -289,14 +286,14 @@ def _cmd_setup(args: argparse.Namespace) -> int:
         print(f"  [{r['mode']}] {r['path']}")
         if r["backup_path"]:
             print(f"           backup: {r['backup_path']}")
-    if skill_action:
-        print(f"  [{skill_action['mode']}] {skill_action['path']} (global Antigravity skill)")
+    for sk in skill_actions:
+        print(f"  [{sk['mode']}] {sk['path']} ({sk['client']} skill)")
     for lnk in cli_links:
         print(f"  [{lnk['mode']}] {lnk['path']} -> {lnk['target']}")
     if not args.apply:
-        print("\nDry-run only. Pass --apply to write MCP config, install skill, and link CLI (creates .bak backups).")
-    elif agy_applicable:
-        print("\nNext step in Antigravity: click Additional Options (...) -> MCP Servers -> Refresh (or open a fresh window) to load the 26 PhyRE tools.")
+        print("\nDry-run only. Pass --apply to write MCP configs, install skills, and link CLI (creates .bak backups).")
+    else:
+        print("\nReady immediately via the `phyre` command (zero restart needed). Native MCP tools also load automatically on next agent restart or MCP refresh.")
     return 0
 
 
@@ -470,7 +467,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_pr.set_defaults(func=_cmd_prompt)
 
     p_setup_new = sub.add_parser("setup", help="Auto-detect and configure PhyRE MCP in installed coding agents (dry-run by default)")
-    p_setup_new.add_argument("--client", default="all", choices=["all", "antigravity", "claude-code", "cursor"], help="Target agent client")
+    p_setup_new.add_argument("--client", default="all", choices=["all", "antigravity", "claude-code", "cursor", "codex", "windsurf"], help="Target agent client")
     p_setup_new.add_argument("--target-file", default="", help="Explicit JSON config file path")
     p_setup_new.add_argument("--apply", action="store_true", help="Write changes (creates timestamped .bak backup)")
     p_setup_new.add_argument("--json", action="store_true")
