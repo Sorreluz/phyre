@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import csv
 import io
+import keyword
 import re
 from pathlib import Path
 
 from .analysis import run_full_analysis
+from .engineering import evaluate_interface_contracts
 from .models import PhysicalProject
 from .pipeline import evaluate_stage_gates
 from .retrospective import load_learned_wiring_hints, run_retrospective
@@ -812,6 +814,232 @@ def render_wiring_guide_csv(project: PhysicalProject) -> str:
     return buf.getvalue()
 
 
+def _sanitize_py_ident(raw: str, prefix: str = "PART") -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9]+", "_", raw).strip("_")
+    if not cleaned:
+        cleaned = prefix
+    if cleaned[0].isdigit() or keyword.iskeyword(cleaned):
+        cleaned = f"{prefix}_{cleaned}"
+    return cleaned[:40]
+
+
+def generate_skidl_script(project: PhysicalProject) -> str:
+    """Compile the BOM and electrical interface contracts into a starter SKiDL netlist script.
+
+    The returned Python source is syntax-valid without importing the optional ``skidl``
+    package, so it can be AST-checked in core CI. It maps validated power rails, MCU
+    control lines, and load drivers from the Stage 6 wiring model.
+    """
+    wiring = build_wiring_rows(project)
+    bom_by_item = {b.item: b for b in project.bom}
+    _, ic_summaries = evaluate_interface_contracts(project)
+    status_by_id = {s["interface_id"]: s for s in ic_summaries}
+
+    net_lines: list[str] = [
+        'NET_GND = Net("GND")',
+        'NET_VIN = Net("VIN")',
+        'NET_5V = Net("5V")',
+        'NET_3V3 = Net("3V3")',
+        'NET_I2C_SDA = Net("I2C_SDA")',
+        'NET_I2C_SCL = Net("I2C_SCL")',
+    ]
+    reserved = {
+        "GND", "VIN", "5V", "3V3", "I2C_SDA", "I2C_SCL",
+        "NET_GND", "NET_VIN", "NET_5V", "NET_3V3", "NET_I2C_SDA", "NET_I2C_SCL",
+    }
+
+    part_lines: list[str] = []
+    alias_to_var: dict[str, str] = {}
+    part_var_by_item: dict[str, str] = {}
+
+    def register_part(aliases: list[str], preferred: str, name: str, spec: str, note: str) -> str:
+        for alias in aliases:
+            if alias and alias in alias_to_var:
+                return alias_to_var[alias]
+        base = _sanitize_py_ident(preferred or name, "PART")
+        var = base
+        suffix = 2
+        while var in reserved:
+            var = f"{base}_{suffix}"
+            suffix += 1
+        reserved.add(var)
+        value = spec.replace("\n", " ").strip()
+        part_lines.append(
+            f'{var} = Part(tool=SKIDL, name={_sanitize_py_ident(name, "PART")!r}, '
+            f"value={value!r}, footprint=\"\", dest=TEMPLATE)  # {note}"
+        )
+        for alias in aliases:
+            if alias:
+                alias_to_var[alias] = var
+        return var
+
+    control_rows: list[tuple[dict[str, str], str, str]] = []
+    for row in wiring:
+        bom = bom_by_item.get(row["component"])
+        aliases = [row["component"]]
+        preferred = row["component"]
+        if bom is not None:
+            aliases.append(bom.part_code)
+            if bom.part_code:
+                preferred = bom.part_code
+        var = register_part(aliases, preferred, row["component"], row.get("notes", ""), row["component"])
+        part_var_by_item[row["component"]] = var
+        if row["role"] in ("actuator", "sensor"):
+            control_rows.append((row, var, row["pin"]))
+
+    control_net_lines: list[str] = []
+    control_net_by_label: dict[str, str] = {}
+    control_var_by_item: dict[str, str] = {}
+    for row, var, pin_text in control_rows:
+        gpio_match = re.search(r"GPIO\s+(\d+)", pin_text)
+        if gpio_match:
+            label = f"GPIO_{gpio_match.group(1)}"
+        else:
+            label = f"CTRL_{_sanitize_py_ident(row['component'], 'SIGNAL')}"
+        if label not in control_net_by_label:
+            net_var = f"NET_{label}"
+            control_net_by_label[label] = net_var
+            control_net_lines.append(f'{net_var} = Net({label!r})')
+        control_var_by_item[row["component"]] = control_net_by_label[label]
+
+    has_other = any(row["role"] == "other" for row in wiring)
+    if has_other:
+        control_net_lines.append('NET_TBD = Net("TBD")')
+
+    connection_lines: list[str] = []
+    driver_lines: list[str] = []
+    for row in wiring:
+        var = part_var_by_item[row["component"]]
+        role = row["role"]
+        rail_text = f"{row.get('power_rail', '')} {row.get('pin', '')}".lower()
+        if role == "power":
+            connection_lines.append(f'{var}["VIN"] += NET_VIN')
+            connection_lines.append(f'{var}["GND"] += NET_GND')
+            if any(k in rail_text for k in ("step-down", "step down", "buck", "regulator", "5v out", "5-volt")):
+                connection_lines.append(f'{var}["VOUT"] += NET_5V')
+            else:
+                connection_lines.append(f'{var}["VOUT"] += NET_VIN')
+        elif role == "controller":
+            connection_lines.append(f'{var}["VCC"] += NET_3V3')
+            connection_lines.append(f'{var}["GND"] += NET_GND')
+            for label, net_var in control_net_by_label.items():
+                connection_lines.append(f'{var}["{label}"] += {net_var}')
+        elif role == "actuator":
+            control_net = control_var_by_item[row["component"]]
+            connection_lines.append(f'{var}["VIN"] += NET_VIN')
+            connection_lines.append(f'{var}["GND"] += NET_GND')
+            connection_lines.append(f'{var}["CTRL"] += {control_net}')
+            driver_lines.append(
+                f"# Load driver: {control_net} drives {row['component']} through a MOSFET/relay stage."
+            )
+        elif role == "sensor":
+            control_net = control_var_by_item[row["component"]]
+            connection_lines.append(f'{var}["VCC"] += NET_3V3')
+            connection_lines.append(f'{var}["GND"] += NET_GND')
+            connection_lines.append(f'{var}["SIG"] += {control_net}')
+        elif role == "ui":
+            connection_lines.append(f'{var}["VCC"] += NET_3V3')
+            connection_lines.append(f'{var}["GND"] += NET_GND')
+            connection_lines.append(f'{var}["SDA"] += NET_I2C_SDA')
+            connection_lines.append(f'{var}["SCL"] += NET_I2C_SCL')
+        else:
+            connection_lines.append(f'{var}["PIN"] += NET_TBD  # TODO: classify this component')
+
+    contract_notes: list[str] = []
+    signal_net_lines: list[str] = []
+
+    def contract_part(ref: str) -> str:
+        if ref in alias_to_var:
+            return alias_to_var[ref]
+        bom = next((b for b in project.bom if b.part_code == ref or b.item == ref), None)
+        name = bom.item if bom else ref
+        spec = bom.specification if bom else ""
+        aliases = [ref, name]
+        if bom is not None and bom.part_code:
+            aliases.append(bom.part_code)
+        return register_part(aliases, bom.part_code if bom else ref, name, spec, name)
+
+    for ic in project.interface_contracts:
+        if ic.domain not in ("electrical_power", "electrical_signal"):
+            continue
+        summary = status_by_id.get(ic.interface_id, {})
+        status = str(summary.get("status", "UNCHECKED"))
+        sf = summary.get("safety_factor")
+        sf_text = f"{sf:.2f}x" if isinstance(sf, (int, float)) else "n/a"
+        contract_notes.append(
+            f"# {ic.interface_id} [{status}] {ic.domain}: {ic.source_part} -> {ic.target_part} | "
+            f"{ic.operating_value:g} {ic.unit} operating / {ic.max_rating:g} {ic.unit} rated "
+            f"(SF {sf_text}, min {ic.safety_factor_min:g}x)"
+        )
+        if status == "FAIL":
+            contract_notes.append(
+                f"# SKIPPED {ic.interface_id}: resolve interface validation errors before fabrication."
+            )
+            continue
+        src_var = contract_part(ic.source_part)
+        tgt_var = contract_part(ic.target_part)
+        if ic.domain == "electrical_power":
+            power_text = f"{ic.source_spec} {ic.target_spec}".lower()
+            if re.search(r"\b3\.3\s*v\b", power_text):
+                power_net = "NET_3V3"
+            elif re.search(r"\b5\s*v\b", power_text):
+                power_net = "NET_5V"
+            else:
+                power_net = "NET_VIN"
+            connection_lines.append(f'{src_var}["VOUT"] += {power_net}')
+            connection_lines.append(f'{tgt_var}["VIN"] += {power_net}')
+        else:
+            label = _sanitize_py_ident(ic.interface_id, "IF")
+            net_var = f"NET_{label}"
+            signal_net_lines.append(f'{net_var} = Net({label!r})')
+            connection_lines.append(f'{src_var}["OUT"] += {net_var}')
+            connection_lines.append(f'{tgt_var}["IN"] += {net_var}')
+
+    safe_name = _sanitize_py_ident(project.project_name, "PROJECT").lower()
+    all_net_lines = net_lines + control_net_lines + signal_net_lines
+    net_block = "\n".join(all_net_lines)
+    part_block = "\n".join(part_lines) if part_lines else "# No electrical BOM items were classified."
+    connection_block = "\n".join(connection_lines) if connection_lines else "# No electrical connections inferred."
+    driver_block = "\n".join(driver_lines) if driver_lines else "# No load drivers inferred."
+    contract_block = "\n".join(contract_notes)
+    if not contract_block:
+        contract_block = "# No electrical interface contracts were declared."
+
+    return f'''"""
+{project.target_product_name} - Starter SKiDL Netlist (bench prototype)
+Generated automatically by PhyRE from the Stage 6 BOM, wiring map, and electrical ICDs.
+
+This is a starter netlist. SKiDL is an optional dependency:
+    pip install skidl
+    python {safe_name}_skidl.py
+
+Part names, pin names, and footprints are intentionally generic placeholders.
+Replace Part(tool=SKIDL, name=..., value=..., footprint=...) with real library parts
+and verify every connection against the component datasheets before fabrication.
+"""
+
+from skidl import Part, Net, TEMPLATE, SKIDL, generate_netlist
+
+# Power, shared signal, and MCU control nets
+{net_block}
+
+# Components
+{part_block}
+
+# Electrical Interface Control Documents (verified margins)
+{contract_block}
+
+# BOM-derived power rails, MCU control lines, and load drivers
+{connection_block}
+
+# Load driver map
+{driver_block}
+
+if __name__ == "__main__":
+    generate_netlist(file_="{safe_name}.net")
+'''
+
+
 def _sanitize_cpp_ident(raw: str, prefix: str = "PIN") -> str:
     cleaned = re.sub(r"[^A-Za-z0-9]+", "_", raw.upper()).strip("_")
     if not cleaned:
@@ -1008,7 +1236,7 @@ def compile_project_artifacts(
     project: PhysicalProject,
     output_dir: str | Path,
 ) -> dict[str, str]:
-    """Write compiled Dossier Markdown, BOM CSV, CadQuery starter, wiring guide, firmware starter, HTML manual, and self-improvement audit."""
+    """Write compiled Dossier Markdown, BOM CSV, CadQuery starter, wiring guide, firmware starter, SKiDL netlist, HTML manual, and self-improvement audit."""
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -1017,6 +1245,7 @@ def compile_project_artifacts(
     cad_path = out / "cad_starter.py"
     wiring_path = out / "wiring_guide.csv"
     firmware_path = out / "firmware_starter.cpp"
+    skidl_path = out / "skidl_starter.py"
     dashboard_path = out / "dashboard.html"
 
     from .web_ui import export_dashboard_html
@@ -1026,6 +1255,7 @@ def compile_project_artifacts(
     cad_path.write_text(render_cad_starter_script(project), encoding="utf-8")
     wiring_path.write_text(render_wiring_guide_csv(project), encoding="utf-8")
     firmware_path.write_text(render_firmware_starter_cpp(project), encoding="utf-8")
+    skidl_path.write_text(generate_skidl_script(project), encoding="utf-8")
     export_dashboard_html(project, dashboard_path)
     retro = run_retrospective(project, workspace=out, persist_learning=False)
 
@@ -1035,6 +1265,7 @@ def compile_project_artifacts(
         "cad_starter_py": str(cad_path),
         "wiring_guide_csv": str(wiring_path),
         "firmware_starter_cpp": str(firmware_path),
+        "skidl_starter_py": str(skidl_path),
         "dashboard_html": str(dashboard_path),
         "engine_improvements_md": str(retro["report_md"]),
     }

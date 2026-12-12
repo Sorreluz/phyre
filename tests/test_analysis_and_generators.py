@@ -17,11 +17,12 @@ from phyre.analysis import (
 )
 from phyre.generators import (
     compile_project_artifacts,
+    generate_skidl_script,
     render_bom_csv,
     render_cad_starter_script,
     render_dossier_markdown,
 )
-from phyre.models import BOMItem, RawMaterialItem
+from phyre.models import BOMItem, InterfaceContract, RawMaterialItem
 from phyre.web_ui import discover_projects, render_library_index_html
 
 
@@ -92,6 +93,59 @@ class TestAnalysisAndGenerators(unittest.TestCase):
             idx_html = render_library_index_html(discovered)
             self.assertIn("UNIT-A", idx_html)
             self.assertIn("UNIT-B", idx_html)
+
+
+    def test_skidl_starter_netlist_maps_power_controls_and_parses_without_skidl(self) -> None:
+        proj = make_synthetic_complete_project()
+        proj.bom[0].part_code = "P01"
+        proj.bom[1].part_code = "C01"
+        proj.interface_contracts = [
+            InterfaceContract(
+                interface_id="IF-01",
+                domain="electrical_power",
+                source_part="P01",
+                target_part="C01",
+                source_spec="24V DC 2.5A",
+                target_spec="24V DC input rail",
+                max_rating=60.0,
+                operating_value=42.0,
+                unit="W",
+                safety_factor_min=1.25,
+            ),
+            InterfaceContract(
+                interface_id="IF-02",
+                domain="electrical_signal",
+                source_part="C01",
+                target_part="P01",
+                source_spec="3.3V DC GPIO 16 PWM gate",
+                target_spec="3.3V DC PWM input",
+                max_rating=0.02,
+                operating_value=0.005,
+                unit="A",
+                safety_factor_min=1.5,
+            ),
+        ]
+
+        src = generate_skidl_script(proj)
+        ast.parse(src)
+        self.assertIn("from skidl import", src)
+        self.assertIn("generate_netlist", src)
+        self.assertIn('Net("GND")', src)
+        self.assertIn('Net("VIN")', src)
+        self.assertIn('Net("3V3")', src)
+        self.assertIn("GPIO_16", src)
+        self.assertIn("Load driver", src)
+        self.assertIn("IF-01 [PASS]", src)
+        self.assertIn("IF-02 [PASS]", src)
+        self.assertIn("P01", src)
+        self.assertIn("C01", src)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            artifacts = compile_project_artifacts(proj, tmp)
+            self.assertIn("skidl_starter_py", artifacts)
+            saved = Path(artifacts["skidl_starter_py"]).read_text(encoding="utf-8")
+            ast.parse(saved)
+            self.assertIn("from skidl import", saved)
 
 
 if __name__ == "__main__":
